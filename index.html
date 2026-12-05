@@ -656,7 +656,7 @@
         ],
         suppliers: [
           {
-            id: 's1', entityId: 'sp1', date: todayISO(), desc: 'توريد فحم حمضيات', weight: 2, weightUnit: 'طن', amountDue: 18500,
+            id: 's1', entityId: 'sp1', date: todayISO(), desc: 'توريد فحم حمضيات', weight: 2, weightUnit: 'طن', unitWeightPrice: 9250, advancePayment: 3000, amountDue: 18500,
             payments: [
               { amount: 5000, date: todayISO(), note: 'دفعة أولى' },
               { amount: 5000, date: todayISO(), note: 'دفعة ثانية' }
@@ -668,7 +668,7 @@
           {
             id: 'cl_sl2', linkedSaleId: 'sl2', entityId: 'cp1', date: todayISO(),
             desc: 'شحن حاويات: فحم برتقال تصدير (2 حاوية × 25 طن — سكر) — المشرف: كريم السيد',
-            weight: 50, weightUnit: 'طن', amountDue: 90000,
+            weight: 50, weightUnit: 'طن', unitWeightPrice: 1800, advancePayment: 0, amountDue: 90000,
             payments: [
               { amount: 30000, date: todayISO(), note: 'عربون شحن' },
               { amount: 25000, date: todayISO(), note: 'تحويل بنكي' }
@@ -676,7 +676,7 @@
             notes: 'شحن دولي — ميناء الإسكندرية (مربوط بمبيعات الحاويات)'
           },
           {
-            id: 'cl1', entityId: 'cp1', date: todayISO(), desc: 'توريد شكاير فحم جزورين', weight: 500, weightUnit: 'كيلوجرام', amountDue: 10000,
+            id: 'cl1', entityId: 'cp1', date: todayISO(), desc: 'توريد شكاير فحم جزورين', weight: 500, weightUnit: 'كيلوجرام', unitWeightPrice: 20, advancePayment: 1500, amountDue: 10000,
             payments: [
               { amount: 2000, date: todayISO(), note: 'دفعة أولى' },
               { amount: 4000, date: todayISO(), note: 'دفعة ثانية' }
@@ -713,10 +713,11 @@
     }
 
     function sumPayments(row) {
+      const adv = Number(row.advancePayment) || 0;
       if (Array.isArray(row.payments)) {
-        return row.payments.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+        return adv + row.payments.reduce((a, p) => a + (Number(p.amount) || 0), 0);
       }
-      return Number(row.receivedAmount) || 0;
+      return adv + (Number(row.receivedAmount) || 0);
     }
 
     function syncContainerSaleToClient(saleRow) {
@@ -746,6 +747,8 @@
         pricePerContainer: Number(saleRow.pricePerContainer) || 0,
         weight: totalTons,
         weightUnit: 'طن',
+        unitWeightPrice: totalTons > 0 ? Number(((Number(saleRow.amountDue) || 0) / totalTons).toFixed(2)) : 0,
+        advancePayment: existingIdx !== -1 ? (Number(clients[existingIdx].advancePayment) || 0) : 0,
         amountDue: Number(saleRow.amountDue) || 0,
         payments: Array.isArray(saleRow.payments) ? saleRow.payments.map(p => ({ ...p })) : [],
         notes: cleanNote ? `${cleanNote} (مربوط بمبيعات الحاويات)` : 'مربوط بمبيعات الحاويات'
@@ -809,18 +812,29 @@
       if (!user.data.companyInfo) user.data.companyInfo = def.companyInfo;
       ['suppliers', 'clients'].forEach(key => {
         user.data[key] = (user.data[key] || []).map(r => {
+          const w = Number(r.weight) || 0;
+          const uPrice = Number(r.unitWeightPrice) || 0;
+          const adv = Number(r.advancePayment) || 0;
           if (r.amountDue === undefined) {
             const amt = Number(r.amount) || 0;
+            const dueVal = (w > 0 && uPrice > 0) ? Number((w * uPrice).toFixed(2)) : (amt > 0 ? amt : 0);
             return {
               ...r,
-              weight: r.weight ?? 0,
+              weight: w,
               weightUnit: r.weightUnit || 'كيلوجرام',
-              amountDue: amt > 0 ? amt : 0,
+              unitWeightPrice: uPrice,
+              advancePayment: adv,
+              amountDue: dueVal,
               payments: amt < 0 ? [{ amount: Math.abs(amt), date: r.date || todayISO(), note: '' }] : (Array.isArray(r.payments) ? r.payments : [])
             };
           }
           if (!Array.isArray(r.payments)) r.payments = [];
           if (!r.weightUnit) r.weightUnit = 'كيلوجرام';
+          r.unitWeightPrice = uPrice;
+          r.advancePayment = adv;
+          if (w > 0 && uPrice > 0 && !(Number(r.amountDue) > 0)) {
+            r.amountDue = Number((w * uPrice).toFixed(2));
+          }
           return r;
         });
       });
@@ -1676,6 +1690,7 @@
       } else if (state.activeTab === 'suppliers' || state.activeTab === 'clients') {
         const isSup = state.activeTab === 'suppliers';
         const totalDue = rows.reduce((a, r) => a + (Number(r.amountDue) || 0), 0);
+        const totalAdvance = rows.reduce((a, r) => a + (Number(r.advancePayment) || 0), 0);
         const totalPaid = rows.reduce((a, r) => a + sumPayments(r), 0);
         const totalRem = totalDue - totalPaid;
         const totalTons = rows.reduce((a, r) => {
@@ -1686,8 +1701,8 @@
         grid.innerHTML =
           kpiCard(isSup ? 'الموردين المسجلين' : 'العملاء المسجلين', profilesCount, `${rows.length} حركة • إجمالي الوزن: ${formatNum(Number(totalTons.toFixed(3)))} طن`) +
           kpiCard('إجمالي المطلوب دفعه', formatNum(totalDue), 'قيمة الفواتير / التوريدات') +
-          kpiCard('إجمالي المدفوع', formatNum(totalPaid), 'مجموع الدفعات بالتاريخ', 'text-emerald-700') +
-          kpiCard('إجمالي الباقي', formatNum(totalRem), 'المطلوب - المدفوع', totalRem > 0 ? 'text-rose-600' : 'text-emerald-700');
+          kpiCard('إجمالي الدفعات المقدمة', formatNum(totalAdvance), 'الدفعات المقدمة المسجلة', 'text-sky-700') +
+          kpiCard('إجمالي الباقي', formatNum(totalRem), `إجمالي المسدد (شامل المقدم): ${formatNum(totalPaid)}`, totalRem > 0 ? 'text-rose-600' : 'text-emerald-700');
       } else if (state.activeTab === 'workers') {
         let totalDays = 0, totalGross = 0, totalAdv = 0, totalBon = 0;
         rows.forEach(w => {
@@ -1771,33 +1786,36 @@
       } else if (state.activeTab === 'suppliers' || state.activeTab === 'clients') {
         const isSup = state.activeTab === 'suppliers';
         const profiles = isSup ? d.supplierProfiles : d.clientProfiles;
-        thead.innerHTML = `<tr><th class="px-4 py-3">التاريخ</th><th class="px-4 py-3">البيان</th><th class="px-4 py-3">الوزن</th><th class="px-4 py-3">المطلوب دفعه</th><th class="px-4 py-3">المدفوع (بالتاريخ)</th><th class="px-4 py-3">الباقي</th><th class="px-4 py-3">ملاحظات</th>${actionsHeader}</tr>`;
+        thead.innerHTML = `<tr><th class="px-4 py-3">التاريخ</th><th class="px-4 py-3">البيان</th><th class="px-4 py-3">الوزن</th><th class="px-4 py-3">سعر الوزنة الواحدة</th><th class="px-4 py-3">المطلوب دفعه</th><th class="px-4 py-3">الدفعة المقدمة</th><th class="px-4 py-3">المدفوع (بالتاريخ)</th><th class="px-4 py-3">الباقي</th><th class="px-4 py-3">ملاحظات</th>${actionsHeader}</tr>`;
         rows = rows.filter(r => {
           const prof = profiles.find(p => p.id === r.entityId);
           const hay = (r.date + ' ' + r.desc + ' ' + (r.notes || '') + ' ' + (prof ? prof.company + ' ' + prof.owner : '')).toLowerCase();
           return !q || hay.includes(q);
         });
-        let sumDue = 0, sumPaid = 0;
+        let sumDue = 0, sumAdvance = 0, sumPaid = 0;
         tbody.innerHTML = rows.map(r => {
           const due = Number(r.amountDue) || 0;
+          const adv = Number(r.advancePayment) || 0;
           const paid = sumPayments(r);
           const rem = due - paid;
           sumDue += due;
+          sumAdvance += adv;
           sumPaid += paid;
           const prof = profiles.find(p => p.id === r.entityId);
           const profTag = prof ? `<span class="block text-[11px] text-[#163a5f] font-semibold">${prof.company}</span>` : '';
           const linkedBadge = (!isSup && r.linkedSaleId) ? `<span class="inline-block mt-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-bold">مربوط بشحنات الحاويات${r.supervisor ? ' • المشرف: ' + r.supervisor : ''}</span>` : '';
           const weightTxt = r.weight ? `${formatNum(r.weight)} ${r.weightUnit || 'كيلوجرام'}` : '-';
+          const unitPriceTxt = r.unitWeightPrice ? formatNum(r.unitWeightPrice) : '-';
           const pays = Array.isArray(r.payments) ? r.payments : [];
           const payLines = pays.map(p => `<div class="text-[11px] text-slate-500 whitespace-nowrap">${formatNum(p.amount)} (${p.date || '-'})</div>`).join('');
           const remBadge = rem <= 0
             ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 font-bold">${formatNum(rem)}</span>`
             : `<span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 font-bold">${formatNum(rem)}</span>`;
-          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${profTag}${linkedBadge}</td><td class="px-4 py-3 whitespace-nowrap font-semibold">${weightTxt}</td><td class="px-4 py-3 font-bold text-slate-900">${formatNum(due)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${formatNum(paid)}</div>${payLines}<button type="button" onclick="openPaymentModal('${state.activeTab}','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${remBadge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
+          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${profTag}${linkedBadge}</td><td class="px-4 py-3 whitespace-nowrap font-semibold">${weightTxt}</td><td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">${unitPriceTxt}</td><td class="px-4 py-3 font-bold text-slate-900">${formatNum(due)}</td><td class="px-4 py-3 font-bold text-sky-700">${formatNum(adv)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${formatNum(paid)}</div>${payLines}<button type="button" onclick="openPaymentModal('${state.activeTab}','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${remBadge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
         }).join('');
         if (rows.length) {
           const sumRem = sumDue - sumPaid;
-          tfoot.innerHTML = `<tr><td colspan="3" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${formatNum(sumDue)}</td><td class="px-4 py-3 text-sm font-extrabold text-emerald-700">${formatNum(sumPaid)}</td><td class="px-4 py-3 text-sm font-extrabold ${sumRem > 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatNum(sumRem)}</td><td colspan="2"></td></tr>`;
+          tfoot.innerHTML = `<tr><td colspan="4" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${formatNum(sumDue)}</td><td class="px-4 py-3 text-sm font-extrabold text-sky-700">${formatNum(sumAdvance)}</td><td class="px-4 py-3 text-sm font-extrabold text-emerald-700">${formatNum(sumPaid)}</td><td class="px-4 py-3 text-sm font-extrabold ${sumRem > 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatNum(sumRem)}</td><td colspan="2"></td></tr>`;
         }
       } else if (state.activeTab === 'workers') {
         thead.innerHTML = `<tr><th class="px-3 py-3">م</th><th class="px-4 py-3">الاسم</th><th class="px-3 py-3">التاريخ</th><th class="px-3 py-3">اليومية</th><th class="px-4 py-3 text-center">مربعات الحضور والغياب (7 أيام)</th><th class="px-3 py-3">إجمالي الأيام</th><th class="px-3 py-3">السلف</th><th class="px-3 py-3">المكافآت</th><th class="px-3 py-3">الصافي</th>${actionsHeader}</tr>`;
@@ -1899,22 +1917,24 @@
               <div><span class="text-slate-500">الرقم الضريبي:</span> <strong dir="ltr">${prof.taxId || '-'}</strong></div>
             </div>`;
         }
-        let sumDue = 0, sumPaid = 0;
+        let sumDue = 0, sumAdvance = 0, sumPaid = 0;
         tableHtml = `
           <table class="w-full text-xs border-collapse border border-slate-300">
-            <thead><tr class="bg-[#163a5f] text-white"><th class="p-2 border border-slate-300">التاريخ</th><th class="p-2 border border-slate-300">البيان</th><th class="p-2 border border-slate-300">الوزن</th><th class="p-2 border border-slate-300">المطلوب دفعه</th><th class="p-2 border border-slate-300">المدفوع (بالتاريخ)</th><th class="p-2 border border-slate-300">الباقي</th><th class="p-2 border border-slate-300">ملاحظات</th></tr></thead>
+            <thead><tr class="bg-[#163a5f] text-white"><th class="p-2 border border-slate-300">التاريخ</th><th class="p-2 border border-slate-300">البيان</th><th class="p-2 border border-slate-300">الوزن</th><th class="p-2 border border-slate-300">سعر الوزنة الواحدة</th><th class="p-2 border border-slate-300">المطلوب دفعه</th><th class="p-2 border border-slate-300">الدفعة المقدمة</th><th class="p-2 border border-slate-300">إجمالي المدفوع</th><th class="p-2 border border-slate-300">الباقي</th><th class="p-2 border border-slate-300">ملاحظات</th></tr></thead>
             <tbody>
               ${rows.map(r => {
                 const due = Number(r.amountDue) || 0;
+                const adv = Number(r.advancePayment) || 0;
                 const paid = sumPayments(r);
                 const rem = due - paid;
-                sumDue += due; sumPaid += paid;
+                sumDue += due; sumAdvance += adv; sumPaid += paid;
                 const wTxt = r.weight ? `${formatNum(r.weight)} ${r.weightUnit || 'كيلوجرام'}` : '-';
+                const uPriceTxt = r.unitWeightPrice ? formatNum(r.unitWeightPrice) : '-';
                 const paysTxt = (r.payments || []).map(p => `${formatNum(p.amount)} (${p.date || '-'})`).join(' + ');
-                return `<tr class="border-b border-slate-200"><td class="p-2 border border-slate-300">${r.date}</td><td class="p-2 border border-slate-300 font-bold">${r.desc}</td><td class="p-2 border border-slate-300">${wTxt}</td><td class="p-2 border border-slate-300">${formatNum(due)}</td><td class="p-2 border border-slate-300"><strong>${formatNum(paid)}</strong>${paysTxt ? `<div class="text-[10px] text-slate-500">${paysTxt}</div>` : ''}</td><td class="p-2 border border-slate-300 font-bold">${formatNum(rem)}</td><td class="p-2 border border-slate-300">${r.notes||'-'}</td></tr>`;
+                return `<tr class="border-b border-slate-200"><td class="p-2 border border-slate-300">${r.date}</td><td class="p-2 border border-slate-300 font-bold">${r.desc}</td><td class="p-2 border border-slate-300">${wTxt}</td><td class="p-2 border border-slate-300">${uPriceTxt}</td><td class="p-2 border border-slate-300">${formatNum(due)}</td><td class="p-2 border border-slate-300 text-sky-700 font-bold">${formatNum(adv)}</td><td class="p-2 border border-slate-300"><strong>${formatNum(paid)}</strong>${paysTxt ? `<div class="text-[10px] text-slate-500">${paysTxt}</div>` : ''}</td><td class="p-2 border border-slate-300 font-bold">${formatNum(rem)}</td><td class="p-2 border border-slate-300">${r.notes||'-'}</td></tr>`;
               }).join('')}
             </tbody>
-            <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="3" class="p-2.5 border border-slate-300 text-left">الإجمالي:</td><td class="p-2.5 border border-slate-300">${formatNum(sumDue)}</td><td class="p-2.5 border border-slate-300 text-emerald-700">${formatNum(sumPaid)}</td><td class="p-2.5 border border-slate-300 text-rose-700">${formatNum(sumDue - sumPaid)}</td><td class="p-2.5 border border-slate-300"></td></tr></tfoot>
+            <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="4" class="p-2.5 border border-slate-300 text-left">الإجمالي:</td><td class="p-2.5 border border-slate-300">${formatNum(sumDue)}</td><td class="p-2.5 border border-slate-300 text-sky-700">${formatNum(sumAdvance)}</td><td class="p-2.5 border border-slate-300 text-emerald-700">${formatNum(sumPaid)}</td><td class="p-2.5 border border-slate-300 text-rose-700">${formatNum(sumDue - sumPaid)}</td><td class="p-2.5 border border-slate-300"></td></tr></tfoot>
           </table>`;
       } else if (state.activeTab === 'custody') {
         const totalIn = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
@@ -2133,20 +2153,39 @@
           </div>
         `;
         const weightRow = `
-          <div class="grid grid-cols-2 gap-3">
-            ${fieldInput('weight', 'الوزن', 'number', existing?.weight ?? '', false)}
+          <div class="grid grid-cols-3 gap-2">
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">وحدة الوزن (Playlist)</label>
+              <label class="block text-xs font-bold text-slate-700 mb-1">الوزن</label>
+              <input name="weight" type="number" step="any" min="0" value="${existing?.weight ?? ''}" oninput="calcEntityWeightTotal()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">وحدة الوزن</label>
               <select name="weightUnit" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm bg-white">
                 <option value="كيلوجرام" ${wUnit === 'كيلوجرام' ? 'selected' : ''}>كيلوجرام</option>
                 <option value="طن" ${wUnit === 'طن' ? 'selected' : ''}>طن</option>
               </select>
             </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">سعر الوزنة الواحدة</label>
+              <input name="unitWeightPrice" type="number" step="any" min="0" value="${existing?.unitWeightPrice ?? ''}" oninput="calcEntityWeightTotal()" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+            </div>
+          </div>
+        `;
+        const amountAndAdvanceRow = `
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">المطلوب دفعه (الوزن × السعر)</label>
+              <input name="amountDue" type="number" step="any" min="0" required value="${existing?.amountDue ?? ''}" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm font-bold bg-slate-50" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-sky-800 mb-1">الدفعة المقدمة</label>
+              <input name="advancePayment" type="number" step="any" min="0" value="${existing?.advancePayment ?? 0}" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-sky-50/40 focus:ring-2 focus:ring-sky-600 outline-none text-sm font-bold text-sky-900" />
+            </div>
           </div>
         `;
         const firstPayFields = existing ? `
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-xs text-emerald-800">
-            إجمالي المدفوع حالياً: <strong>${formatNum(sumPayments(existing))}</strong> (لإضافة دفعات أخرى بتاريخ استخدم زر <strong>+ إضافة دفعة</strong> من الجدول).
+            إجمالي المدفوع حالياً (شامل الدفعة المقدمة): <strong>${formatNum(sumPayments(existing))}</strong> (لإضافة دفعات أخرى بتاريخ استخدم زر <strong>+ إضافة دفعة</strong> من الجدول).
           </div>
         ` : `
           <div class="grid grid-cols-2 gap-3">
@@ -2163,7 +2202,7 @@
                  fieldInput('date', 'التاريخ', 'date', existing?.date || todayISO(), true) +
                  fieldInput('desc', 'البيان', 'text', existing?.desc ?? '', true) +
                  weightRow +
-                 fieldInput('amountDue', 'المطلوب دفعه', 'number', existing?.amountDue ?? '', true) +
+                 amountAndAdvanceRow +
                  firstPayFields +
                  fieldInput('notes', 'ملاحظات', 'text', existing?.notes ?? '');
       } else if (state.activeTab === 'workers') {
@@ -2340,6 +2379,17 @@
       showToast('تم تسجيل العميل وربطه بالحاويات', 'success');
     };
 
+    window.calcEntityWeightTotal = function() {
+      const form = document.getElementById('row-form');
+      if (!form) return;
+      const w = parseFloat(form.querySelector('[name="weight"]')?.value) || 0;
+      const p = parseFloat(form.querySelector('[name="unitWeightPrice"]')?.value) || 0;
+      const dueInp = form.querySelector('[name="amountDue"]');
+      if (dueInp && w > 0 && p > 0) {
+        dueInp.value = Number((w * p).toFixed(2));
+      }
+    };
+
     window.openEditModal = function(id) {
       const item = state.currentUser.data[state.activeTab].find(x => x.id === id);
       if (item) openRowModal(item);
@@ -2357,7 +2407,7 @@
       e.preventDefault();
       const fd = new FormData(e.target);
       const obj = Object.fromEntries(fd.entries());
-      ['amount', 'amountDue', 'spent', 'prevBalance', 'dailyWage', 'advances', 'bonuses', 'weight', 'bagsCount', 'bagWeight', 'containerWeight', 'containerCount', 'pricePerContainer', 'actual', 'added', 'out'].forEach(k => {
+      ['amount', 'amountDue', 'advancePayment', 'unitWeightPrice', 'spent', 'prevBalance', 'dailyWage', 'advances', 'bonuses', 'weight', 'bagsCount', 'bagWeight', 'containerWeight', 'containerCount', 'pricePerContainer', 'actual', 'added', 'out'].forEach(k => {
         if (k in obj) obj[k] = Number(obj[k]) || 0;
       });
       const initPaid = Number(obj.initialPaid) || 0;
@@ -2557,7 +2607,11 @@
                 notes: String(pickField(r, ['ملاحظات', 'notes'], ''))
               };
             } else if (tab === 'suppliers' || tab === 'clients') {
-              const due = Number(pickField(r, ['المطلوب دفعه', 'المطلوب', 'المبلغ', 'amountDue', 'amount'], 0)) || 0;
+              const w = Number(pickField(r, ['الوزن', 'weight'], 0)) || 0;
+              const uPrice = Number(pickField(r, ['سعر الوزنة الواحدة', 'سعر الوزنة', 'unitWeightPrice'], 0)) || 0;
+              const rawDue = Number(pickField(r, ['المطلوب دفعه', 'المطلوب', 'المبلغ', 'amountDue', 'amount'], 0)) || 0;
+              const due = (w > 0 && uPrice > 0 && rawDue === 0) ? Number((w * uPrice).toFixed(2)) : rawDue;
+              const adv = Number(pickField(r, ['الدفعة المقدمة', 'الدفعات المقدمة', 'advancePayment'], 0)) || 0;
               const paid = Number(pickField(r, ['المدفوع', 'paid'], 0)) || 0;
               const dt = normalizeExcelDate(pickField(r, ['تاريخ', 'التاريخ', 'date']));
               return {
@@ -2565,8 +2619,10 @@
                 entityId: state.selectedEntityId !== 'all' ? state.selectedEntityId : String(pickField(r, ['entityId', 'معرف الجهة'], '')),
                 date: dt,
                 desc: String(pickField(r, ['البيان', 'بيان', 'desc'], '-')),
-                weight: Number(pickField(r, ['الوزن', 'weight'], 0)) || 0,
+                weight: w,
                 weightUnit: String(pickField(r, ['وحدة الوزن', 'weightUnit'], 'كيلوجرام')),
+                unitWeightPrice: uPrice,
+                advancePayment: adv,
                 amountDue: due,
                 payments: paid > 0 ? [{ amount: paid, date: dt, note: '' }] : [],
                 notes: String(pickField(r, ['ملاحظات', 'notes'], ''))
