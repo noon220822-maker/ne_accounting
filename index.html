@@ -222,7 +222,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <i data-lucide="flame" class="w-4 h-4 text-amber-600"></i>
-            <h3 class="text-xs sm:text-sm font-bold text-slate-800">قائمة أنواع الفحم المحفوظة (Playlist)</h3>
+            <h3 class="text-xs sm:text-sm font-bold text-slate-800">قائمة الأصناف المحفوظة (Playlist)</h3>
           </div>
           <form id="charcoal-add-form" class="flex items-center gap-2">
             <input id="charcoal-new-input" type="text" placeholder="أضف نوع فحم جديد (مثال: فحم برتقال)" class="px-3 py-1.5 text-xs sm:text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none w-52 sm:w-64" />
@@ -1769,7 +1769,7 @@
 
       document.getElementById('workers-legend').classList.toggle('hidden', state.activeTab !== 'workers');
       document.getElementById('warehouse-legend').classList.toggle('hidden', state.activeTab !== 'warehouse');
-      document.getElementById('charcoal-playlist-box').classList.toggle('hidden', state.activeTab !== 'warehouse');
+      document.getElementById('charcoal-playlist-box').classList.toggle('hidden', !['warehouse', 'suppliers', 'clients'].includes(state.activeTab));
       document.getElementById('sales-filter-bar').classList.toggle('hidden', state.activeTab !== 'sales');
 
       if (state.activeTab === 'sales') {
@@ -1781,7 +1781,7 @@
         });
       }
 
-      if (state.activeTab === 'warehouse') renderCharcoalPlaylist();
+      if (['warehouse', 'suppliers', 'clients'].includes(state.activeTab)) renderCharcoalPlaylist();
       renderEntityBar();
 
       const labels = {
@@ -1850,11 +1850,13 @@
         const totalRem = totalDue - totalPaid;
         const totalTons = rows.reduce((a, r) => {
           const w = Number(r.weight) || 0;
+          if (r.weightUnit === 'عدد') return a;
           return a + (r.weightUnit === 'طن' ? w : w / 1000);
         }, 0);
+        const totalCnt = rows.reduce((a, r) => a + (r.weightUnit === 'عدد' ? (Number(r.weight) || 0) : 0), 0);
         const profilesCount = isSup ? d.supplierProfiles.length : d.clientProfiles.length;
         grid.innerHTML =
-          kpiCard(isSup ? 'الموردين المسجلين' : 'العملاء المسجلين', profilesCount, `${rows.length} حركة • إجمالي الوزن: ${formatNum(Number(totalTons.toFixed(3)))} طن`) +
+          kpiCard(isSup ? 'الموردين المسجلين' : 'العملاء المسجلين', profilesCount, `${rows.length} حركة • إجمالي الوزن: ${formatNum(Number(totalTons.toFixed(3)))} طن${totalCnt ? ' • ' + formatNum(totalCnt) + ' عدد' : ''}`) +
           kpiCard('إجمالي المطلوب دفعه', curText(byCur(rows, state.activeTab, r => r.amountDue)), 'قيمة الفواتير / التوريدات') +
           kpiCard('إجمالي الدفعات المقدمة', curText(byCur(rows, state.activeTab, r => r.advancePayment)), 'الدفعات المقدمة المسجلة', 'text-sky-700') +
           kpiCard('إجمالي المسدد', curText(byCur(rows, state.activeTab, sumPayments)), 'شامل الدفعات المقدمة', 'text-emerald-700');
@@ -1971,7 +1973,7 @@
         thead.innerHTML = `<tr><th class="px-4 py-3">التاريخ</th><th class="px-4 py-3">البيان</th><th class="px-4 py-3">الوزن</th><th class="px-4 py-3">سعر الوزنة الواحدة</th><th class="px-4 py-3">المطلوب دفعه</th><th class="px-4 py-3">الدفعة المقدمة</th><th class="px-4 py-3">المدفوع (بالتاريخ)</th><th class="px-4 py-3">الباقي (لنا − / له +)</th><th class="px-4 py-3">ملاحظات</th>${actionsHeader}</tr>`;
         rows = rows.filter(r => {
           const prof = profiles.find(p => p.id === r.entityId);
-          const hay = (r.date + ' ' + r.desc + ' ' + (r.notes || '') + ' ' + (prof ? prof.company + ' ' + prof.owner : '')).toLowerCase();
+          const hay = (r.date + ' ' + r.desc + ' ' + (r.item || '') + ' ' + (r.notes || '') + ' ' + (prof ? prof.company + ' ' + prof.owner : '')).toLowerCase();
           return !q || hay.includes(q);
         });
         let sumDue = 0, sumAdvance = 0, sumPaid = 0;
@@ -1992,7 +1994,7 @@
           const pays = Array.isArray(r.payments) ? r.payments.slice().sort(byDateAsc) : [];
           const payLines = pays.map(p => `<div class="text-[11px] text-slate-500 whitespace-nowrap">${money(p.amount, cur)} (${p.date || '-'})</div>`).join('');
           const remBadge = balBadge(signedBal(state.activeTab, due, paid), cur);
-          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${profTag}${linkedBadge}</td><td class="px-4 py-3 whitespace-nowrap font-semibold">${weightTxt}</td><td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">${unitPriceTxt}</td><td class="px-4 py-3 font-bold text-slate-900">${money(due, cur)}</td><td class="px-4 py-3 font-bold text-sky-700">${money(adv, cur)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${money(paid, cur)}</div>${payLines}<button type="button" onclick="openPaymentModal('${state.activeTab}','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${remBadge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
+          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${r.item && !r.linkedSaleId ? `<span class="block text-[11px] text-amber-700 font-semibold">الصنف: ${r.item}</span>` : ''}${profTag}${linkedBadge}</td><td class="px-4 py-3 whitespace-nowrap font-semibold">${weightTxt}</td><td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">${unitPriceTxt}</td><td class="px-4 py-3 font-bold text-slate-900">${money(due, cur)}</td><td class="px-4 py-3 font-bold text-sky-700">${money(adv, cur)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${money(paid, cur)}</div>${payLines}<button type="button" onclick="openPaymentModal('${state.activeTab}','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${remBadge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
         }).join('');
         if (rows.length) {
           const sumRem = sumDue - sumPaid; const gD = byCur(rows, state.activeTab, r => r.amountDue), gP = byCur(rows, state.activeTab, sumPayments);
@@ -2128,7 +2130,7 @@
                 const wTxt = r.weight ? `${formatNum(r.weight)} ${r.weightUnit || 'كيلوجرام'}` : '-';
                 const uPriceTxt = r.unitWeightPrice ? money(r.unitWeightPrice, cur) : '-';
                 const paysTxt = (r.payments || []).slice().sort(byDateAsc).map(p => `${money(p.amount, cur)} (${p.date || '-'})`).join(' + ');
-                return `<tr class="border-b border-slate-200"><td class="p-2 border border-slate-300">${r.date}</td><td class="p-2 border border-slate-300 font-bold">${r.desc}</td><td class="p-2 border border-slate-300">${wTxt}</td><td class="p-2 border border-slate-300">${uPriceTxt}</td><td class="p-2 border border-slate-300">${money(due, cur)}</td><td class="p-2 border border-slate-300 text-sky-700 font-bold">${money(adv, cur)}</td><td class="p-2 border border-slate-300"><strong>${money(paid, cur)}</strong>${paysTxt ? `<div class="text-[10px] text-slate-500">${paysTxt}</div>` : ''}</td><td class="p-2 border border-slate-300 font-bold ${balCls(signedBal(state.activeTab, due, paid))}" dir="ltr">${formatNum(signedBal(state.activeTab, due, paid))} ${cur}</td><td class="p-2 border border-slate-300">${r.notes||'-'}</td></tr>`;
+                return `<tr class="border-b border-slate-200"><td class="p-2 border border-slate-300">${r.date}</td><td class="p-2 border border-slate-300 font-bold">${r.desc}${r.item && !r.linkedSaleId ? ' (' + r.item + ')' : ''}</td><td class="p-2 border border-slate-300">${wTxt}</td><td class="p-2 border border-slate-300">${uPriceTxt}</td><td class="p-2 border border-slate-300">${money(due, cur)}</td><td class="p-2 border border-slate-300 text-sky-700 font-bold">${money(adv, cur)}</td><td class="p-2 border border-slate-300"><strong>${money(paid, cur)}</strong>${paysTxt ? `<div class="text-[10px] text-slate-500">${paysTxt}</div>` : ''}</td><td class="p-2 border border-slate-300 font-bold ${balCls(signedBal(state.activeTab, due, paid))}" dir="ltr">${formatNum(signedBal(state.activeTab, due, paid))} ${cur}</td><td class="p-2 border border-slate-300">${r.notes||'-'}</td></tr>`;
               }).join('')}
             </tbody>
             <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="4" class="p-2.5 border border-slate-300 text-left">الإجمالي:</td><td class="p-2.5 border border-slate-300">${curText(gD)}</td><td class="p-2.5 border border-slate-300 text-sky-700">${curText(gA)}</td><td class="p-2.5 border border-slate-300 text-emerald-700">${curText(gP)}</td><td class="p-2.5 border border-slate-300">${balLines(state.activeTab, gD, gP)}</td><td class="p-2.5 border border-slate-300"></td></tr></tfoot>
@@ -2374,6 +2376,7 @@
               <select name="weightUnit" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm bg-white">
                 <option value="كيلوجرام" ${wUnit === 'كيلوجرام' ? 'selected' : ''}>كيلوجرام</option>
                 <option value="طن" ${wUnit === 'طن' ? 'selected' : ''}>طن</option>
+                <option value="عدد" ${wUnit === 'عدد' ? 'selected' : ''}>عدد (شكاير)</option>
               </select>
             </div>
             <div>
@@ -2412,6 +2415,8 @@
         fields = linkedSaleNotice + entitySelect +
                  fieldInput('date', 'التاريخ', 'date', existing?.date || todayISO(), true) +
                  fieldInput('desc', 'البيان', 'text', existing?.desc ?? '', true) +
+                 `<datalist id="charcoal-datalist">${(state.currentUser.data.charcoalTypes || []).map(t => `<option value="${t}">`).join('')}</datalist>` +
+                 fieldInput('item', 'الصنف (اختر من القائمة أو اكتب صنف جديد)', 'text', existing?.item ?? '', false, 'charcoal-datalist') +
                  weightRow +
                  amountAndAdvanceRow +
                  firstPayFields +
@@ -2437,7 +2442,7 @@
                  fieldInput('item', 'الصنف (اختر من قائمة الفحم أو اكتب)', 'text', existing?.item ?? '', true, 'charcoal-datalist') +
                  `<div class="grid grid-cols-2 gap-3">` +
                  fieldInput('weight', 'الوزن', 'number', existing?.weight ?? '', false) +
-                 `<div><label class="block text-xs font-bold text-slate-700 mb-1">وحدة الوزن (Playlist)</label><select name="weightUnit" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm bg-white"><option value="كيلوجرام" ${wUnit === 'كيلوجرام' ? 'selected' : ''}>كيلوجرام</option><option value="طن" ${wUnit === 'طن' ? 'selected' : ''}>طن</option></select></div>` +
+                 `<div><label class="block text-xs font-bold text-slate-700 mb-1">وحدة الوزن (Playlist)</label><select name="weightUnit" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm bg-white"><option value="كيلوجرام" ${wUnit === 'كيلوجرام' ? 'selected' : ''}>كيلوجرام</option><option value="طن" ${wUnit === 'طن' ? 'selected' : ''}>طن</option><option value="عدد" ${wUnit === 'عدد' ? 'selected' : ''}>عدد (شكاير)</option></select></div>` +
                  `</div>` +
                  `<div class="grid grid-cols-2 gap-3">` +
                  fieldInput('bagType', 'نوع الشكارة', 'text', existing?.bagType ?? '', false) +
@@ -2634,6 +2639,11 @@
       if (state.activeTab === 'custody') {
         const ep = (state.currentUser.data.employeeProfiles || []).find(p => p.name === obj.recipient);
         obj.entityId = ep ? ep.id : '';
+      }
+      if ((state.activeTab === 'suppliers' || state.activeTab === 'clients') && obj.item !== undefined) {
+        obj.item = String(obj.item).trim();
+        const types = state.currentUser.data.charcoalTypes;
+        if (obj.item && !types.includes(obj.item)) types.push(obj.item);
       }
       const initPaid = Number(obj.initialPaid) || 0;
       const initDate = obj.initialPaidDate || obj.date || todayISO();
