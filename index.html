@@ -418,6 +418,34 @@
     </div>
   </div>
 
+  <!-- Employee Profile Modal (custody) -->
+  <div id="emp-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="emp-modal-title" class="font-extrabold text-[#163a5f]">تسجيل موظف جديد</h3>
+        <button type="button" id="close-emp-modal" class="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg font-bold">✕</button>
+      </div>
+      <form id="emp-form" class="p-4 sm:p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم الموظف</label>
+          <input name="name" type="text" required placeholder="اسم الموظف" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">الوظيفة</label>
+          <input name="job" type="text" placeholder="مثال: محاسب / سائق / مشرف" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">رقم الموبايل</label>
+          <input name="phone" type="tel" placeholder="01xxxxxxxxx" dir="ltr" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+        </div>
+        <div class="pt-2 flex gap-2">
+          <button type="submit" class="flex-1 py-2.5 bg-[#163a5f] hover:bg-[#0f2942] text-white font-bold rounded-xl transition">حفظ البيانات</button>
+          <button type="button" id="cancel-emp-modal" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Company Info & Logo Modal -->
   <div id="company-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
@@ -646,7 +674,8 @@
         workers: [],
         warehouse: [],
         sales: [],
-        expenses: []
+        expenses: [],
+        employeeProfiles: []
       };
     }
 
@@ -667,8 +696,8 @@
           { id: 'cp1', company: 'مطاعم الشرق', owner: 'خالد حسن', address: 'المحلة الكبرى', phone: '01198765432', taxId: '541-220-874' }
         ],
         custody: [
-          { id: 'c1', recipient: 'أحمد', receiveDate: '2026-02-12', settleDate: '2026-02-17', amount: 500, spent: 420, notes: 'تصفية عهدة أحمد (متبقي 80)' },
-          { id: 'c2', recipient: 'محمود', receiveDate: todayISO(), settleDate: '', amount: 2000, spent: 0, notes: 'عهدة جارية لم تُصفّ بعد' }
+          { id: 'c1', entityId: 'ep1', recipient: 'أحمد', receiveDate: '2026-02-12', settleDate: '2026-02-17', amount: 500, spent: 420, notes: 'تصفية عهدة أحمد (متبقي 80)' },
+          { id: 'c2', entityId: 'ep2', recipient: 'محمود', receiveDate: todayISO(), settleDate: '', amount: 2000, spent: 0, notes: 'عهدة جارية لم تُصفّ بعد' }
         ],
         suppliers: [
           {
@@ -707,6 +736,10 @@
         warehouse: [
           { id: 'wh1', date: todayISO(), item: 'فحم حمضيات', weight: 25, weightUnit: 'كيلوجرام', bagType: 'شكارة سلفان 25 كجم', bagsCount: 135, actual: 120, added: 50, out: 35, notes: 'مخزن 1' },
           { id: 'wh2', date: todayISO(), item: 'فحم جزورين', weight: 2, weightUnit: 'طن', bagType: 'شكارة خيش 20 كجم', bagsCount: 33, actual: 40, added: 15, out: 22, notes: 'جرد أسبوعي' }
+        ],
+        employeeProfiles: [
+          { id: 'ep1', name: 'أحمد', job: 'محاسب', phone: '01000000001' },
+          { id: 'ep2', name: 'محمود', job: 'سائق', phone: '01000000002' }
         ],
         expenses: [
           { id: 'ex1', date: todayISO(), desc: 'إيجار المخزن', amount: 1500, notes: 'مصروف شهري' }
@@ -859,6 +892,7 @@
       if (!Array.isArray(user.data.clientProfiles)) user.data.clientProfiles = [];
       if (!Array.isArray(user.data.sales)) user.data.sales = [];
       if (!Array.isArray(user.data.expenses)) user.data.expenses = [];
+      if (!Array.isArray(user.data.employeeProfiles)) user.data.employeeProfiles = [];
       if (!user.data.companyInfo) user.data.companyInfo = def.companyInfo;
       ['suppliers', 'clients'].forEach(key => {
         user.data[key] = (user.data[key] || []).map(r => {
@@ -1557,21 +1591,23 @@
 
     // Supplier / Client Profiles
     function renderEntityBar() {
-      const isSup = state.activeTab === 'suppliers';
-      const isCli = state.activeTab === 'clients';
+      const tab = state.activeTab;
+      const isSup = tab === 'suppliers', isCli = tab === 'clients', isEmp = tab === 'custody';
       const bar = document.getElementById('entity-bar');
-      if (!isSup && !isCli) {
+      if (!isSup && !isCli && !isEmp) {
         bar.classList.add('hidden');
         return;
       }
       bar.classList.remove('hidden');
-      const profiles = isSup ? state.currentUser.data.supplierProfiles : state.currentUser.data.clientProfiles;
-      document.getElementById('entity-select-label').textContent = isSup ? 'المورد:' : 'العميل:';
-      document.getElementById('add-entity-label').textContent = isSup ? 'تسجيل مورد جديد' : 'تسجيل عميل جديد';
+      const d = state.currentUser.data;
+      const profiles = isSup ? d.supplierProfiles : isCli ? d.clientProfiles : d.employeeProfiles;
+      document.getElementById('entity-select-label').textContent = isSup ? 'المورد:' : isCli ? 'العميل:' : 'الموظف:';
+      document.getElementById('add-entity-label').textContent = isSup ? 'تسجيل مورد جديد' : isCli ? 'تسجيل عميل جديد' : 'تسجيل موظف جديد';
+      const nm = p => isEmp ? `${p.name}${p.job ? ' — ' + p.job : ''}` : `${p.company} — ${p.owner} (${p.currency === '$' ? '$' : 'EGP'})`;
 
       const sel = document.getElementById('entity-filter-select');
       sel.innerHTML = `<option value="all">الكل (${profiles.length})</option>` +
-        profiles.map(p => `<option value="${p.id}">${p.company} — ${p.owner} (${p.currency === '$' ? '$' : 'EGP'})</option>`).join('');
+        profiles.map(p => `<option value="${p.id}">${nm(p)}</option>`).join('');
       sel.value = state.selectedEntityId;
 
       const delBtn = document.getElementById('delete-entity-btn');
@@ -1581,9 +1617,13 @@
       if (selected) {
         delBtn.classList.remove('hidden');
         document.getElementById('edit-entity-btn').classList.remove('hidden');
-        delLabel.textContent = isSup ? 'حذف المورد' : 'حذف العميل';
+        delLabel.textContent = isSup ? 'حذف المورد' : isCli ? 'حذف العميل' : 'حذف الموظف';
         infoCard.classList.remove('hidden');
-        infoCard.innerHTML = `
+        infoCard.innerHTML = isEmp ? `
+          <div><span class="text-slate-400 block">اسم الموظف</span><strong class="text-slate-800">${selected.name}</strong></div>
+          <div><span class="text-slate-400 block">الوظيفة</span><strong class="text-slate-800">${selected.job || '-'}</strong></div>
+          <div><span class="text-slate-400 block">رقم الموبايل</span><strong class="text-[#163a5f]" dir="ltr">${selected.phone || '-'}</strong></div>
+        ` : `
           <div><span class="text-slate-400 block">اسم الشركة</span><strong class="text-slate-800">${selected.company}</strong></div>
           <div><span class="text-slate-400 block">اسم صاحب المنشأة</span><strong class="text-slate-800">${selected.owner}</strong></div>
           <div><span class="text-slate-400 block">العنوان</span><strong class="text-slate-800">${selected.address || '-'}</strong></div>
@@ -1616,20 +1656,18 @@
       document.getElementById('confirm-modal').classList.add('hidden');
     });
 
+    const profKey = () => state.activeTab === 'suppliers' ? 'supplierProfiles' : state.activeTab === 'clients' ? 'clientProfiles' : 'employeeProfiles';
+
     document.getElementById('delete-entity-btn').addEventListener('click', () => {
-      const isSup = state.activeTab === 'suppliers';
-      const profiles = isSup ? state.currentUser.data.supplierProfiles : state.currentUser.data.clientProfiles;
-      const selected = profiles.find(p => p.id === state.selectedEntityId);
+      const key = profKey();
+      const selected = state.currentUser.data[key].find(p => p.id === state.selectedEntityId);
       if (!selected) return;
+      const label = key === 'supplierProfiles' ? 'المورد' : key === 'clientProfiles' ? 'العميل' : 'الموظف';
       openConfirmModal(
-        isSup ? 'حذف ملف المورد' : 'حذف ملف العميل',
-        `هل تريد حذف "${selected.company}" من القائمة؟ (سيتم إلغاء ربط حركاته مع الاحتفاظ بسجلاتها في الجدول).`,
+        `حذف ملف ${label}`,
+        `هل تريد حذف "${selected.company || selected.name}" من القائمة؟ (سيتم إلغاء ربط حركاته مع الاحتفاظ بسجلاتها في الجدول).`,
         () => {
-          if (isSup) {
-            state.currentUser.data.supplierProfiles = state.currentUser.data.supplierProfiles.filter(p => p.id !== selected.id);
-          } else {
-            state.currentUser.data.clientProfiles = state.currentUser.data.clientProfiles.filter(p => p.id !== selected.id);
-          }
+          state.currentUser.data[key] = state.currentUser.data[key].filter(p => p.id !== selected.id);
           state.selectedEntityId = 'all';
           saveCurrentUser();
           renderApp();
@@ -1639,24 +1677,63 @@
     });
 
     document.getElementById('add-entity-btn').addEventListener('click', () => {
-      const isSup = state.activeTab === 'suppliers';
       state.editingEntityId = null;
+      if (state.activeTab === 'custody') {
+        document.getElementById('emp-modal-title').textContent = 'تسجيل موظف جديد';
+        document.getElementById('emp-form').reset();
+        document.getElementById('emp-modal').classList.remove('hidden');
+        return;
+      }
+      const isSup = state.activeTab === 'suppliers';
       document.getElementById('entity-modal-title').textContent = isSup ? 'تسجيل مورد جديد' : 'تسجيل عميل جديد';
       document.getElementById('entity-form').reset();
       document.getElementById('entity-modal').classList.remove('hidden');
     });
+
     document.getElementById('edit-entity-btn').addEventListener('click', () => {
-      const isSup = state.activeTab === 'suppliers';
-      const plist = isSup ? state.currentUser.data.supplierProfiles : state.currentUser.data.clientProfiles;
-      const sel = plist.find(p => p.id === state.selectedEntityId);
+      const sel = state.currentUser.data[profKey()].find(p => p.id === state.selectedEntityId);
       if (!sel) return;
       state.editingEntityId = sel.id;
+      if (state.activeTab === 'custody') {
+        document.getElementById('emp-modal-title').textContent = 'تعديل بيانات الموظف';
+        const ef = document.getElementById('emp-form');
+        ef.reset();
+        ['name', 'job', 'phone'].forEach(k => { if (ef.elements[k]) ef.elements[k].value = sel[k] ?? ''; });
+        document.getElementById('emp-modal').classList.remove('hidden');
+        return;
+      }
+      const isSup = state.activeTab === 'suppliers';
       document.getElementById('entity-modal-title').textContent = isSup ? 'تعديل بيانات المورد' : 'تعديل بيانات العميل';
       const f = document.getElementById('entity-form');
       f.reset();
       ['company', 'owner', 'address', 'phone', 'taxId', 'currency'].forEach(k => { if (f.elements[k]) f.elements[k].value = sel[k] ?? (k === 'currency' ? 'EGP' : ''); });
       document.getElementById('entity-modal').classList.remove('hidden');
     });
+
+    const closeEmpModal = () => document.getElementById('emp-modal').classList.add('hidden');
+    document.getElementById('close-emp-modal').addEventListener('click', closeEmpModal);
+    document.getElementById('cancel-emp-modal').addEventListener('click', closeEmpModal);
+    document.getElementById('emp-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const profile = Object.fromEntries(new FormData(e.target).entries());
+      const list = state.currentUser.data.employeeProfiles;
+      const editing = state.editingEntityId ? list.find(p => p.id === state.editingEntityId) : null;
+      if (editing) {
+        Object.assign(editing, profile);
+        profile.id = editing.id;
+        (state.currentUser.data.custody || []).forEach(r => { if (r.entityId === editing.id) r.recipient = editing.name; });
+      } else {
+        profile.id = 'ep_' + Date.now();
+        list.push(profile);
+      }
+      state.editingEntityId = null;
+      state.selectedEntityId = profile.id;
+      saveCurrentUser();
+      closeEmpModal();
+      renderApp();
+      showToast('تم الحفظ بنجاح', 'success');
+    });
+
     document.getElementById('close-entity-modal').addEventListener('click', () => document.getElementById('entity-modal').classList.add('hidden'));
     document.getElementById('cancel-entity-modal').addEventListener('click', () => document.getElementById('entity-modal').classList.add('hidden'));
 
@@ -1737,6 +1814,10 @@
       let list = (state.currentUser.data[tab] || []).filter(r => matchesDateRange(tab === 'custody' ? (r.receiveDate || r.date) : r.date));
       if ((tab === 'suppliers' || tab === 'clients') && state.selectedEntityId !== 'all') {
         list = list.filter(r => r.entityId === state.selectedEntityId);
+      }
+      if (tab === 'custody' && state.selectedEntityId !== 'all') {
+        const ep = (state.currentUser.data.employeeProfiles || []).find(p => p.id === state.selectedEntityId);
+        list = list.filter(r => r.entityId === state.selectedEntityId || (!r.entityId && ep && r.recipient === ep.name));
       }
       if (tab === 'sales' && state.salesFilter !== 'all') {
         list = list.filter(r => (r.saleType || 'bag') === state.salesFilter);
@@ -1876,6 +1957,14 @@
             : `<button onclick="openEditModal('${r.id}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition">تصفية الآن</button>`;
           return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 font-bold whitespace-nowrap">${r.recipient || '-'}</td><td class="px-4 py-3 whitespace-nowrap">${recDate}</td><td class="px-4 py-3 font-semibold">${formatNum(r.amount)}</td><td class="px-4 py-3 whitespace-nowrap">${settleBadge}</td><td class="px-4 py-3 text-rose-600 font-semibold">${formatNum(r.spent)}</td><td class="px-4 py-3 whitespace-nowrap">${badge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
         }).join('');
+        if (rows.length) {
+          const tIn = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+          const tOut = rows.reduce((a, r) => a + (Number(r.spent) || 0), 0);
+          const tRem = Number((tIn - tOut).toFixed(2));
+          const rc = tRem < 0 ? 'text-rose-600' : tRem > 0 ? 'text-emerald-700' : 'text-slate-700';
+          const rw = tRem < 0 ? 'عجز' : tRem > 0 ? 'زيادة' : 'متوازن';
+          tfoot.innerHTML = `<tr><td colspan="2" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${formatNum(tIn)}</td><td class="px-4 py-3"></td><td class="px-4 py-3 text-sm font-extrabold text-rose-600">${formatNum(tOut)}</td><td class="px-4 py-3 text-sm font-extrabold ${rc} whitespace-nowrap" dir="ltr">${formatNum(tRem)} ${rw}</td><td colspan="2"></td></tr>`;
+        }
       } else if (state.activeTab === 'suppliers' || state.activeTab === 'clients') {
         const isSup = state.activeTab === 'suppliers';
         const profiles = isSup ? d.supplierProfiles : d.clientProfiles;
@@ -2006,6 +2095,10 @@
       let tableHtml = '';
       let summaryHtml = '';
 
+      if (state.activeTab === 'custody') {
+        const ep = (d.employeeProfiles || []).find(p => p.id === state.selectedEntityId);
+        if (ep) entityBanner = `<div class="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-4"><div><span class="text-slate-500">الموظف:</span> <strong>${ep.name}</strong></div><div><span class="text-slate-500">الوظيفة:</span> <strong>${ep.job || '-'}</strong></div><div><span class="text-slate-500">الموبايل:</span> <strong dir="ltr">${ep.phone || '-'}</strong></div></div>`;
+      }
       if (state.activeTab === 'suppliers' || state.activeTab === 'clients') {
         const profiles = state.activeTab === 'suppliers' ? d.supplierProfiles : d.clientProfiles;
         const prof = profiles.find(p => p.id === state.selectedEntityId);
@@ -2240,7 +2333,12 @@
 
       let fields = '';
       if (state.activeTab === 'custody') {
-        fields = fieldInput('recipient', 'اسم مستلم العهدة', 'text', existing?.recipient ?? '', true) +
+        fields = (() => {
+                   const eps = state.currentUser.data.employeeProfiles || [];
+                   const cur = eps.find(p => p.id === state.selectedEntityId);
+                   return `<datalist id="emp-datalist">${eps.map(p => `<option value="${p.name}">`).join('')}</datalist>` +
+                     fieldInput('recipient', 'اسم مستلم العهدة (اختر من الموظفين أو اكتب)', 'text', existing?.recipient ?? (cur ? cur.name : ''), true, 'emp-datalist');
+                 })() +
                  `<div class="grid grid-cols-2 gap-3">` +
                  fieldInput('receiveDate', 'تاريخ استلام العهدة', 'date', existing?.receiveDate || existing?.date || todayISO(), true) +
                  fieldInput('amount', 'المبلغ المستلم', 'number', existing?.amount ?? '', true) +
@@ -2532,6 +2630,10 @@
       if ('wd0' in obj) {
         obj.days = [0, 1, 2, 3, 4, 5, 6].map(i => Number(obj['wd' + i]) || 0);
         for (let i = 0; i < 7; i++) delete obj['wd' + i];
+      }
+      if (state.activeTab === 'custody') {
+        const ep = (state.currentUser.data.employeeProfiles || []).find(p => p.name === obj.recipient);
+        obj.entityId = ep ? ep.id : '';
       }
       const initPaid = Number(obj.initialPaid) || 0;
       const initDate = obj.initialPaidDate || obj.date || todayISO();
