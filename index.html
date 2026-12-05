@@ -403,6 +403,13 @@
             <input name="taxId" type="text" placeholder="مثال: 123-456-789" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" dir="ltr" />
           </div>
         </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">العملة</label>
+          <select name="currency" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold focus:ring-2 focus:ring-[#163a5f] outline-none">
+            <option value="EGP">EGP — جنيه مصري</option>
+            <option value="$">$ — دولار</option>
+          </select>
+        </div>
         <div class="pt-2 flex gap-2">
           <button type="submit" class="flex-1 py-2.5 bg-[#163a5f] hover:bg-[#0f2942] text-white font-bold rounded-xl transition">حفظ البيانات</button>
           <button type="button" id="cancel-entity-modal" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">إلغاء</button>
@@ -731,12 +738,28 @@
     }
     function balCls(b) { return b > 0 ? 'text-rose-600' : b < 0 ? 'text-emerald-600' : 'text-slate-700'; }
     function balWord(b) { return b > 0 ? 'له' : b < 0 ? 'لنا' : 'متوازن'; }
-    function balBadge(b) {
+    function balBadge(b, cur) {
       const c = b > 0 ? 'bg-rose-100 text-rose-700' : b < 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700';
-      return `<span class="px-2 py-0.5 rounded-md ${c} font-bold" dir="ltr">${formatNum(b)}</span> <span class="text-[11px] font-bold ${balCls(b)}">${balWord(b)}</span>`;
+      return `<span class="px-2 py-0.5 rounded-md ${c} font-bold" dir="ltr">${formatNum(b)} ${cur || ''}</span> <span class="text-[11px] font-bold ${balCls(b)}">${balWord(b)}</span>`;
     }
 
     const byDateAsc = (a, b) => (a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0;
+
+    const curOf = (tab, id) => {
+      const d = state.currentUser.data;
+      const pr = (tab === 'suppliers' ? d.supplierProfiles : d.clientProfiles).find(x => x.id === id);
+      return (pr && pr.currency === '$') ? '$' : 'EGP';
+    };
+    const money = (n, cur) => `${formatNum(n)} ${cur}`;
+    function byCur(rows, tab, fn) {
+      const m = {};
+      rows.forEach(r => { const c = curOf(tab, r.entityId); m[c] = (m[c] || 0) + (Number(fn(r)) || 0); });
+      return m;
+    }
+    function curText(m) { const k = Object.keys(m); return k.length ? k.map(c => money(m[c], c)).join(' • ') : money(0, 'EGP'); }
+    function balLines(tab, gD, gP) {
+      return Object.keys(gD).map(c => { const b = signedBal(tab, gD[c], gP[c] || 0); return `<div class="${balCls(b)}" dir="ltr">${formatNum(b)} ${c} ${balWord(b)}</div>`; }).join('');
+    }
 
     function sumPayments(row) {
       const adv = Number(row.advancePayment) || 0;
@@ -1548,7 +1571,7 @@
 
       const sel = document.getElementById('entity-filter-select');
       sel.innerHTML = `<option value="all">الكل (${profiles.length})</option>` +
-        profiles.map(p => `<option value="${p.id}">${p.company} — ${p.owner}</option>`).join('');
+        profiles.map(p => `<option value="${p.id}">${p.company} — ${p.owner} (${p.currency === '$' ? '$' : 'EGP'})</option>`).join('');
       sel.value = state.selectedEntityId;
 
       const delBtn = document.getElementById('delete-entity-btn');
@@ -1566,6 +1589,7 @@
           <div><span class="text-slate-400 block">العنوان</span><strong class="text-slate-800">${selected.address || '-'}</strong></div>
           <div><span class="text-slate-400 block">رقم الموبايل</span><strong class="text-[#163a5f]" dir="ltr">${selected.phone}</strong></div>
           <div><span class="text-slate-400 block">الرقم الضريبي</span><strong class="text-slate-800" dir="ltr">${selected.taxId || '-'}</strong></div>
+          <div><span class="text-slate-400 block">العملة</span><strong class="text-slate-800">${selected.currency === '$' ? '$' : 'EGP'}</strong></div>
         `;
       } else {
         delBtn.classList.add('hidden');
@@ -1630,7 +1654,7 @@
       document.getElementById('entity-modal-title').textContent = isSup ? 'تعديل بيانات المورد' : 'تعديل بيانات العميل';
       const f = document.getElementById('entity-form');
       f.reset();
-      ['company', 'owner', 'address', 'phone', 'taxId'].forEach(k => { if (f.elements[k]) f.elements[k].value = sel[k] ?? ''; });
+      ['company', 'owner', 'address', 'phone', 'taxId', 'currency'].forEach(k => { if (f.elements[k]) f.elements[k].value = sel[k] ?? (k === 'currency' ? 'EGP' : ''); });
       document.getElementById('entity-modal').classList.remove('hidden');
     });
     document.getElementById('close-entity-modal').addEventListener('click', () => document.getElementById('entity-modal').classList.add('hidden'));
@@ -1750,17 +1774,19 @@
         const profilesCount = isSup ? d.supplierProfiles.length : d.clientProfiles.length;
         grid.innerHTML =
           kpiCard(isSup ? 'الموردين المسجلين' : 'العملاء المسجلين', profilesCount, `${rows.length} حركة • إجمالي الوزن: ${formatNum(Number(totalTons.toFixed(3)))} طن`) +
-          kpiCard('إجمالي المطلوب دفعه', formatNum(totalDue), 'قيمة الفواتير / التوريدات') +
-          kpiCard('إجمالي الدفعات المقدمة', formatNum(totalAdvance), 'الدفعات المقدمة المسجلة', 'text-sky-700') +
-          kpiCard('إجمالي المسدد', formatNum(totalPaid), 'شامل الدفعات المقدمة', 'text-emerald-700');
-        const bal = signedBal(state.activeTab, totalDue, totalPaid);
+          kpiCard('إجمالي المطلوب دفعه', curText(byCur(rows, state.activeTab, r => r.amountDue)), 'قيمة الفواتير / التوريدات') +
+          kpiCard('إجمالي الدفعات المقدمة', curText(byCur(rows, state.activeTab, r => r.advancePayment)), 'الدفعات المقدمة المسجلة', 'text-sky-700') +
+          kpiCard('إجمالي المسدد', curText(byCur(rows, state.activeTab, sumPayments)), 'شامل الدفعات المقدمة', 'text-emerald-700');
+        const dm = byCur(rows, state.activeTab, r => r.amountDue), pm = byCur(rows, state.activeTab, sumPayments);
+        const entries = (Object.keys(dm).length ? Object.keys(dm) : ['EGP']).map(c => ({ c, b: signedBal(state.activeTab, dm[c] || 0, pm[c] || 0) }));
+        const bal = entries.length === 1 ? entries[0].b : 0;
         const sp = (isSup ? d.supplierProfiles : d.clientProfiles).find(p => p.id === state.selectedEntityId);
         const boxCls = bal > 0 ? 'border-rose-300 bg-rose-50' : bal < 0 ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white';
         bb.className = '';
         bb.innerHTML = `<div class="rounded-2xl border-2 ${boxCls} p-4 flex flex-wrap items-center justify-between gap-3">
           <div><p class="text-sm font-extrabold text-slate-800">الباقي — ${sp ? sp.company : (isSup ? 'كل الموردين' : 'كل العملاء')}</p>
           <p class="text-[11px] text-slate-500 mt-0.5">لنا = أخضر بالسالب • له = أحمر بالموجب</p></div>
-          <div class="flex items-baseline gap-2"><span dir="ltr" class="text-3xl font-extrabold ${balCls(bal)}">${formatNum(bal)}</span><span class="text-base font-extrabold ${balCls(bal)}">${balWord(bal)}</span></div>
+          <div class="space-y-1">${entries.map(e => `<div class="flex items-baseline gap-2"><span dir="ltr" class="text-3xl font-extrabold ${balCls(e.b)}">${formatNum(e.b)} ${e.c}</span><span class="text-base font-extrabold ${balCls(e.b)}">${balWord(e.b)}</span></div>`).join('')}</div>
         </div>`;
       } else if (state.activeTab === 'workers') {
         let totalDays = 0, totalGross = 0, totalAdv = 0, totalBon = 0;
@@ -1865,6 +1891,7 @@
           const adv = Number(r.advancePayment) || 0;
           const paid = sumPayments(r);
           const rem = due - paid;
+          const cur = curOf(state.activeTab, r.entityId);
           sumDue += due;
           sumAdvance += adv;
           sumPaid += paid;
@@ -1872,15 +1899,15 @@
           const profTag = prof ? `<span class="block text-[11px] text-[#163a5f] font-semibold">${prof.company}</span>` : '';
           const linkedBadge = (!isSup && r.linkedSaleId) ? `<span class="inline-block mt-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-bold">مربوط بشحنات الحاويات${r.supervisor ? ' • المشرف: ' + r.supervisor : ''}</span>` : '';
           const weightTxt = r.weight ? `${formatNum(r.weight)} ${r.weightUnit || 'كيلوجرام'}` : '-';
-          const unitPriceTxt = r.unitWeightPrice ? formatNum(r.unitWeightPrice) : '-';
+          const unitPriceTxt = r.unitWeightPrice ? money(r.unitWeightPrice, cur) : '-';
           const pays = Array.isArray(r.payments) ? r.payments.slice().sort(byDateAsc) : [];
-          const payLines = pays.map(p => `<div class="text-[11px] text-slate-500 whitespace-nowrap">${formatNum(p.amount)} (${p.date || '-'})</div>`).join('');
-          const remBadge = balBadge(signedBal(state.activeTab, due, paid));
-          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${profTag}${linkedBadge}</td><td class="px-4 py-3 whitespace-nowrap font-semibold">${weightTxt}</td><td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">${unitPriceTxt}</td><td class="px-4 py-3 font-bold text-slate-900">${formatNum(due)}</td><td class="px-4 py-3 font-bold text-sky-700">${formatNum(adv)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${formatNum(paid)}</div>${payLines}<button type="button" onclick="openPaymentModal('${state.activeTab}','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${remBadge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
+          const payLines = pays.map(p => `<div class="text-[11px] text-slate-500 whitespace-nowrap">${money(p.amount, cur)} (${p.date || '-'})</div>`).join('');
+          const remBadge = balBadge(signedBal(state.activeTab, due, paid), cur);
+          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${profTag}${linkedBadge}</td><td class="px-4 py-3 whitespace-nowrap font-semibold">${weightTxt}</td><td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">${unitPriceTxt}</td><td class="px-4 py-3 font-bold text-slate-900">${money(due, cur)}</td><td class="px-4 py-3 font-bold text-sky-700">${money(adv, cur)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${money(paid, cur)}</div>${payLines}<button type="button" onclick="openPaymentModal('${state.activeTab}','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${remBadge}</td><td class="px-4 py-3 text-slate-600">${r.notes || '-'}</td>${actionBtns(r.id)}</tr>`;
         }).join('');
         if (rows.length) {
-          const sumRem = sumDue - sumPaid; const sb = signedBal(state.activeTab, sumDue, sumPaid);
-          tfoot.innerHTML = `<tr><td colspan="4" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${formatNum(sumDue)}</td><td class="px-4 py-3 text-sm font-extrabold text-sky-700">${formatNum(sumAdvance)}</td><td class="px-4 py-3 text-sm font-extrabold text-emerald-700">${formatNum(sumPaid)}</td><td class="px-4 py-3 text-sm font-extrabold ${balCls(sb)}" dir="ltr">${formatNum(sb)} ${balWord(sb)}</td><td colspan="2"></td></tr>`;
+          const sumRem = sumDue - sumPaid; const gD = byCur(rows, state.activeTab, r => r.amountDue), gP = byCur(rows, state.activeTab, sumPayments);
+          tfoot.innerHTML = `<tr><td colspan="4" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${curText(gD)}</td><td class="px-4 py-3 text-sm font-extrabold text-sky-700">${curText(byCur(rows, state.activeTab, r => r.advancePayment))}</td><td class="px-4 py-3 text-sm font-extrabold text-emerald-700">${curText(gP)}</td><td class="px-4 py-3 text-sm font-extrabold">${balLines(state.activeTab, gD, gP)}</td><td colspan="2"></td></tr>`;
         }
       } else if (state.activeTab === 'workers') {
         thead.innerHTML = `<tr><th class="px-3 py-3">م</th><th class="px-4 py-3">الاسم</th><th class="px-3 py-3">التاريخ</th><th class="px-3 py-3">اليومية</th><th class="px-4 py-3 text-center">مربعات الحضور والغياب (7 أيام)</th><th class="px-3 py-3">إجمالي الأيام</th><th class="px-3 py-3">السلف</th><th class="px-3 py-3">المكافآت</th><th class="px-3 py-3">الصافي</th>${actionsHeader}</tr>`;
@@ -1993,6 +2020,7 @@
             </div>`;
         }
         let sumDue = 0, sumAdvance = 0, sumPaid = 0;
+        const gD = byCur(rows, state.activeTab, r => r.amountDue), gA = byCur(rows, state.activeTab, r => r.advancePayment), gP = byCur(rows, state.activeTab, sumPayments);
         tableHtml = `
           <table class="w-full text-xs border-collapse border border-slate-300">
             <thead><tr class="bg-[#163a5f] text-white"><th class="p-2 border border-slate-300">التاريخ</th><th class="p-2 border border-slate-300">البيان</th><th class="p-2 border border-slate-300">الوزن</th><th class="p-2 border border-slate-300">سعر الوزنة الواحدة</th><th class="p-2 border border-slate-300">المطلوب دفعه</th><th class="p-2 border border-slate-300">الدفعة المقدمة</th><th class="p-2 border border-slate-300">إجمالي المدفوع</th><th class="p-2 border border-slate-300">الباقي</th><th class="p-2 border border-slate-300">ملاحظات</th></tr></thead>
@@ -2003,16 +2031,16 @@
                 const paid = sumPayments(r);
                 const rem = due - paid;
                 sumDue += due; sumAdvance += adv; sumPaid += paid;
+                const cur = curOf(state.activeTab, r.entityId);
                 const wTxt = r.weight ? `${formatNum(r.weight)} ${r.weightUnit || 'كيلوجرام'}` : '-';
-                const uPriceTxt = r.unitWeightPrice ? formatNum(r.unitWeightPrice) : '-';
-                const paysTxt = (r.payments || []).slice().sort(byDateAsc).map(p => `${formatNum(p.amount)} (${p.date || '-'})`).join(' + ');
-                return `<tr class="border-b border-slate-200"><td class="p-2 border border-slate-300">${r.date}</td><td class="p-2 border border-slate-300 font-bold">${r.desc}</td><td class="p-2 border border-slate-300">${wTxt}</td><td class="p-2 border border-slate-300">${uPriceTxt}</td><td class="p-2 border border-slate-300">${formatNum(due)}</td><td class="p-2 border border-slate-300 text-sky-700 font-bold">${formatNum(adv)}</td><td class="p-2 border border-slate-300"><strong>${formatNum(paid)}</strong>${paysTxt ? `<div class="text-[10px] text-slate-500">${paysTxt}</div>` : ''}</td><td class="p-2 border border-slate-300 font-bold ${balCls(signedBal(state.activeTab, due, paid))}" dir="ltr">${formatNum(signedBal(state.activeTab, due, paid))}</td><td class="p-2 border border-slate-300">${r.notes||'-'}</td></tr>`;
+                const uPriceTxt = r.unitWeightPrice ? money(r.unitWeightPrice, cur) : '-';
+                const paysTxt = (r.payments || []).slice().sort(byDateAsc).map(p => `${money(p.amount, cur)} (${p.date || '-'})`).join(' + ');
+                return `<tr class="border-b border-slate-200"><td class="p-2 border border-slate-300">${r.date}</td><td class="p-2 border border-slate-300 font-bold">${r.desc}</td><td class="p-2 border border-slate-300">${wTxt}</td><td class="p-2 border border-slate-300">${uPriceTxt}</td><td class="p-2 border border-slate-300">${money(due, cur)}</td><td class="p-2 border border-slate-300 text-sky-700 font-bold">${money(adv, cur)}</td><td class="p-2 border border-slate-300"><strong>${money(paid, cur)}</strong>${paysTxt ? `<div class="text-[10px] text-slate-500">${paysTxt}</div>` : ''}</td><td class="p-2 border border-slate-300 font-bold ${balCls(signedBal(state.activeTab, due, paid))}" dir="ltr">${formatNum(signedBal(state.activeTab, due, paid))} ${cur}</td><td class="p-2 border border-slate-300">${r.notes||'-'}</td></tr>`;
               }).join('')}
             </tbody>
-            <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="4" class="p-2.5 border border-slate-300 text-left">الإجمالي:</td><td class="p-2.5 border border-slate-300">${formatNum(sumDue)}</td><td class="p-2.5 border border-slate-300 text-sky-700">${formatNum(sumAdvance)}</td><td class="p-2.5 border border-slate-300 text-emerald-700">${formatNum(sumPaid)}</td><td class="p-2.5 border border-slate-300 ${balCls(signedBal(state.activeTab, sumDue, sumPaid))}" dir="ltr">${formatNum(signedBal(state.activeTab, sumDue, sumPaid))}</td><td class="p-2.5 border border-slate-300"></td></tr></tfoot>
+            <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="4" class="p-2.5 border border-slate-300 text-left">الإجمالي:</td><td class="p-2.5 border border-slate-300">${curText(gD)}</td><td class="p-2.5 border border-slate-300 text-sky-700">${curText(gA)}</td><td class="p-2.5 border border-slate-300 text-emerald-700">${curText(gP)}</td><td class="p-2.5 border border-slate-300">${balLines(state.activeTab, gD, gP)}</td><td class="p-2.5 border border-slate-300"></td></tr></tfoot>
           </table>`;
-        const fb = signedBal(state.activeTab, sumDue, sumPaid);
-        summaryHtml = `<p class="mt-3 text-sm font-extrabold ${balCls(fb)}">الباقي: <span dir="ltr">${formatNum(fb)}</span> (${balWord(fb)})</p>`;
+        summaryHtml = `<div class="mt-3 text-sm font-extrabold">الباقي:${balLines(state.activeTab, gD, gP)}</div>`;
       } else if (state.activeTab === 'custody') {
         const totalIn = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
         const totalOut = rows.reduce((a, r) => a + (Number(r.spent) || 0), 0);
