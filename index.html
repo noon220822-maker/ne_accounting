@@ -186,6 +186,10 @@
           <i data-lucide="receipt" class="w-4 h-4"></i>
           <span>7. المصروفات</span>
         </button>
+        <button data-tab="shipping" class="nav-tab shrink-0 px-3.5 py-2.5 text-sm font-bold border-b-2 transition flex items-center gap-1.5">
+          <i data-lucide="ship" class="w-4 h-4"></i>
+          <span>8. شركات الشحن</span>
+        </button>
       </nav>
     </header>
 
@@ -449,6 +453,30 @@
     </div>
   </div>
 
+  <!-- Shipping Company Modal -->
+  <div id="ship-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="ship-modal-title" class="font-extrabold text-[#163a5f]">تسجيل شركة شحن جديدة</h3>
+        <button type="button" id="close-ship-modal" class="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg font-bold">✕</button>
+      </div>
+      <form id="ship-form" class="p-4 sm:p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم شركة الشحن</label>
+          <input name="company" type="text" required placeholder="مثال: شركة النيل للشحن" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">العنوان</label>
+          <input name="address" type="text" placeholder="العنوان" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm" />
+        </div>
+        <div class="pt-2 flex gap-2">
+          <button type="submit" class="flex-1 py-2.5 bg-[#163a5f] hover:bg-[#0f2942] text-white font-bold rounded-xl transition">حفظ البيانات</button>
+          <button type="button" id="cancel-ship-modal" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Company Info & Logo Modal -->
   <div id="company-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
@@ -678,7 +706,9 @@
         warehouse: [],
         sales: [],
         expenses: [],
-        employeeProfiles: []
+        employeeProfiles: [],
+        shipping: [],
+        shippingProfiles: []
       };
     }
 
@@ -744,6 +774,13 @@
           { id: 'ep1', name: 'أحمد', job: 'محاسب', phone: '01000000001' },
           { id: 'ep2', name: 'محمود', job: 'سائق', phone: '01000000002' }
         ],
+        shippingProfiles: [
+          { id: 'sh1', company: 'الشرق للشحن البحري', address: 'ميناء الإسكندرية' }
+        ],
+        shipping: [
+          { id: 'shp1', entityId: 'sh1', date: todayISO(), desc: 'شحن حاوية 25 طن', amountDue: 1200, currency: '$', payments: [{ amount: 500, date: todayISO(), note: '' }] },
+          { id: 'shp2', entityId: 'sh1', date: todayISO(), desc: 'رسوم تخليص جمركي', amountDue: 18000, currency: 'EGP', payments: [] }
+        ],
         expenses: [
           { id: 'ex1', date: todayISO(), desc: 'إيجار المخزن', amount: 1500, notes: 'مصروف شهري' }
         ],
@@ -781,15 +818,16 @@
 
     const byDateAsc = (a, b) => (a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0;
 
+    const rowCur = r => (r && r.currency === '$') ? '$' : 'EGP';
     const curOf = (tab, id) => {
       const d = state.currentUser.data;
-      const pr = (tab === 'suppliers' ? d.supplierProfiles : d.clientProfiles).find(x => x.id === id);
+      const pr = (tab === 'suppliers' ? d.supplierProfiles : tab === 'shipping' ? (d.shippingProfiles || []) : d.clientProfiles).find(x => x.id === id);
       return (pr && pr.currency === '$') ? '$' : 'EGP';
     };
     const money = (n, cur) => `${formatNum(n)} ${cur}`;
     function byCur(rows, tab, fn) {
       const m = {};
-      rows.forEach(r => { const c = curOf(tab, r.entityId); m[c] = (m[c] || 0) + (Number(fn(r)) || 0); });
+      rows.forEach(r => { const c = tab === 'shipping' ? rowCur(r) : curOf(tab, r.entityId); m[c] = (m[c] || 0) + (Number(fn(r)) || 0); });
       return m;
     }
     function curText(m) { const k = Object.keys(m); return k.length ? k.map(c => money(m[c], c)).join(' • ') : money(0, 'EGP'); }
@@ -896,6 +934,11 @@
       if (!Array.isArray(user.data.sales)) user.data.sales = [];
       if (!Array.isArray(user.data.expenses)) user.data.expenses = [];
       if (!Array.isArray(user.data.employeeProfiles)) user.data.employeeProfiles = [];
+      if (!Array.isArray(user.data.shipping)) user.data.shipping = [];
+      if (!Array.isArray(user.data.shippingProfiles)) user.data.shippingProfiles = [];
+      user.data.shipping.forEach(r => {
+        if (!r.currency) { const pr = user.data.shippingProfiles.find(x => x.id === r.entityId); r.currency = (pr && pr.currency === '$') ? '$' : 'EGP'; }
+      });
       if (!user.data.companyInfo) user.data.companyInfo = def.companyInfo;
       ['suppliers', 'clients'].forEach(key => {
         user.data[key] = (user.data[key] || []).map(r => {
@@ -1092,7 +1135,7 @@
     const cloudHeaders = (a, extra) => Object.assign({ Authorization: 'Bearer ' + a.idToken }, extra || {});
 
     // ===================== محرك المزامنة (دمج على مستوى السجل) =====================
-    const SYNC_KEYS = ['custody', 'suppliers', 'clients', 'workers', 'warehouse', 'sales', 'expenses', 'supplierProfiles', 'clientProfiles', 'employeeProfiles'];
+    const SYNC_KEYS = ['custody', 'suppliers', 'clients', 'workers', 'warehouse', 'sales', 'expenses', 'shipping', 'supplierProfiles', 'clientProfiles', 'employeeProfiles', 'shippingProfiles'];
 
     function stable(v) {
       if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
@@ -1669,6 +1712,7 @@
     document.querySelectorAll('.nav-tab').forEach(btn => {
       btn.addEventListener('click', () => {
         state.activeTab = btn.dataset.tab;
+        state.shipCur = 'all';
         state.searchQuery = '';
         state.selectedEntityId = 'all';
         document.getElementById('search-input').value = '';
@@ -1743,18 +1787,18 @@
     // Supplier / Client Profiles
     function renderEntityBar() {
       const tab = state.activeTab;
-      const isSup = tab === 'suppliers', isCli = tab === 'clients', isEmp = tab === 'custody';
+      const isSup = tab === 'suppliers', isCli = tab === 'clients', isEmp = tab === 'custody', isShip = tab === 'shipping';
       const bar = document.getElementById('entity-bar');
-      if (!isSup && !isCli && !isEmp) {
+      if (!isSup && !isCli && !isEmp && !isShip) {
         bar.classList.add('hidden');
         return;
       }
       bar.classList.remove('hidden');
       const d = state.currentUser.data;
-      const profiles = isSup ? d.supplierProfiles : isCli ? d.clientProfiles : d.employeeProfiles;
-      document.getElementById('entity-select-label').textContent = isSup ? 'المورد:' : isCli ? 'العميل:' : 'الموظف:';
-      document.getElementById('add-entity-label').textContent = isSup ? 'تسجيل مورد جديد' : isCli ? 'تسجيل عميل جديد' : 'تسجيل موظف جديد';
-      const nm = p => isEmp ? `${p.name}${p.job ? ' — ' + p.job : ''}` : `${p.company} — ${p.owner} (${p.currency === '$' ? '$' : 'EGP'})`;
+      const profiles = isSup ? d.supplierProfiles : isCli ? d.clientProfiles : isShip ? d.shippingProfiles : d.employeeProfiles;
+      document.getElementById('entity-select-label').textContent = isSup ? 'المورد:' : isCli ? 'العميل:' : isShip ? 'شركة الشحن:' : 'الموظف:';
+      document.getElementById('add-entity-label').textContent = isSup ? 'تسجيل مورد جديد' : isCli ? 'تسجيل عميل جديد' : isShip ? 'تسجيل شركة شحن جديدة' : 'تسجيل موظف جديد';
+      const nm = p => isEmp ? `${p.name}${p.job ? ' — ' + p.job : ''}` : isShip ? p.company : `${p.company} — ${p.owner} (${p.currency === '$' ? '$' : 'EGP'})`;
 
       const sel = document.getElementById('entity-filter-select');
       sel.innerHTML = `<option value="all">الكل (${profiles.length})</option>` +
@@ -1768,9 +1812,12 @@
       if (selected) {
         delBtn.classList.remove('hidden');
         document.getElementById('edit-entity-btn').classList.remove('hidden');
-        delLabel.textContent = isSup ? 'حذف المورد' : isCli ? 'حذف العميل' : 'حذف الموظف';
+        delLabel.textContent = isSup ? 'حذف المورد' : isCli ? 'حذف العميل' : isShip ? 'حذف شركة الشحن' : 'حذف الموظف';
         infoCard.classList.remove('hidden');
-        infoCard.innerHTML = isEmp ? `
+        infoCard.innerHTML = isShip ? `
+          <div><span class="text-slate-400 block">اسم الشركة</span><strong class="text-slate-800">${selected.company}</strong></div>
+          <div><span class="text-slate-400 block">العنوان</span><strong class="text-slate-800">${selected.address || '-'}</strong></div>
+        ` : isEmp ? `
           <div><span class="text-slate-400 block">اسم الموظف</span><strong class="text-slate-800">${selected.name}</strong></div>
           <div><span class="text-slate-400 block">الوظيفة</span><strong class="text-slate-800">${selected.job || '-'}</strong></div>
           <div><span class="text-slate-400 block">رقم الموبايل</span><strong class="text-[#163a5f]" dir="ltr">${selected.phone || '-'}</strong></div>
@@ -1807,13 +1854,13 @@
       document.getElementById('confirm-modal').classList.add('hidden');
     });
 
-    const profKey = () => state.activeTab === 'suppliers' ? 'supplierProfiles' : state.activeTab === 'clients' ? 'clientProfiles' : 'employeeProfiles';
+    const profKey = () => state.activeTab === 'suppliers' ? 'supplierProfiles' : state.activeTab === 'clients' ? 'clientProfiles' : state.activeTab === 'shipping' ? 'shippingProfiles' : 'employeeProfiles';
 
     document.getElementById('delete-entity-btn').addEventListener('click', () => {
       const key = profKey();
       const selected = state.currentUser.data[key].find(p => p.id === state.selectedEntityId);
       if (!selected) return;
-      const label = key === 'supplierProfiles' ? 'المورد' : key === 'clientProfiles' ? 'العميل' : 'الموظف';
+      const label = key === 'supplierProfiles' ? 'المورد' : key === 'clientProfiles' ? 'العميل' : key === 'shippingProfiles' ? 'شركة الشحن' : 'الموظف';
       openConfirmModal(
         `حذف ملف ${label}`,
         `هل تريد حذف "${selected.company || selected.name}" من القائمة؟ (سيتم إلغاء ربط حركاته مع الاحتفاظ بسجلاتها في الجدول).`,
@@ -1835,6 +1882,12 @@
         document.getElementById('emp-modal').classList.remove('hidden');
         return;
       }
+      if (state.activeTab === 'shipping') {
+        document.getElementById('ship-modal-title').textContent = 'تسجيل شركة شحن جديدة';
+        document.getElementById('ship-form').reset();
+        document.getElementById('ship-modal').classList.remove('hidden');
+        return;
+      }
       const isSup = state.activeTab === 'suppliers';
       document.getElementById('entity-modal-title').textContent = isSup ? 'تسجيل مورد جديد' : 'تسجيل عميل جديد';
       document.getElementById('entity-form').reset();
@@ -1851,6 +1904,14 @@
         ef.reset();
         ['name', 'job', 'phone'].forEach(k => { if (ef.elements[k]) ef.elements[k].value = sel[k] ?? ''; });
         document.getElementById('emp-modal').classList.remove('hidden');
+        return;
+      }
+      if (state.activeTab === 'shipping') {
+        document.getElementById('ship-modal-title').textContent = 'تعديل بيانات شركة الشحن';
+        const sf = document.getElementById('ship-form');
+        sf.reset();
+        ['company', 'address'].forEach(k => { if (sf.elements[k]) sf.elements[k].value = sel[k] ?? ''; });
+        document.getElementById('ship-modal').classList.remove('hidden');
         return;
       }
       const isSup = state.activeTab === 'suppliers';
@@ -1886,6 +1947,24 @@
       showToast('تم الحفظ بنجاح', 'success');
     });
 
+    const closeShipModal = () => document.getElementById('ship-modal').classList.add('hidden');
+    document.getElementById('close-ship-modal').addEventListener('click', closeShipModal);
+    document.getElementById('cancel-ship-modal').addEventListener('click', closeShipModal);
+    document.getElementById('ship-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const profile = Object.fromEntries(new FormData(e.target).entries());
+      Object.keys(profile).forEach(k => { profile[k] = String(profile[k]).replace(/[<>]/g, ''); });
+      const list = state.currentUser.data.shippingProfiles;
+      const editing = state.editingEntityId ? list.find(p => p.id === state.editingEntityId) : null;
+      if (editing) { Object.assign(editing, profile); profile.id = editing.id; }
+      else { profile.id = 'sh_' + Date.now(); list.push(profile); }
+      state.editingEntityId = null;
+      state.selectedEntityId = profile.id;
+      saveCurrentUser();
+      closeShipModal();
+      renderApp();
+      showToast('تم الحفظ بنجاح', 'success');
+    });
     document.getElementById('close-entity-modal').addEventListener('click', () => document.getElementById('entity-modal').classList.add('hidden'));
     document.getElementById('cancel-entity-modal').addEventListener('click', () => document.getElementById('entity-modal').classList.add('hidden'));
 
@@ -1944,7 +2023,8 @@
         workers: 'إضافة عامل جديد',
         warehouse: 'إضافة صنف للمخزن',
         sales: 'إضافة عملية بيع',
-        expenses: 'إضافة مصروف'
+        expenses: 'إضافة مصروف',
+        shipping: 'إضافة حركة شحن'
       };
       document.getElementById('add-row-label').textContent = labels[state.activeTab];
 
@@ -1963,10 +2043,13 @@
       `;
     }
 
-    function getFilteredRows(tab) {
+    function getFilteredRows(tab, opts) {
       let list = (state.currentUser.data[tab] || []).filter(r => matchesDateRange(tab === 'custody' ? (r.receiveDate || r.date) : r.date));
-      if ((tab === 'suppliers' || tab === 'clients') && state.selectedEntityId !== 'all') {
+      if ((tab === 'suppliers' || tab === 'clients' || tab === 'shipping') && state.selectedEntityId !== 'all') {
         list = list.filter(r => r.entityId === state.selectedEntityId);
+      }
+      if (tab === 'shipping' && !(opts && opts.ignoreCur) && state.shipCur && state.shipCur !== 'all') {
+        list = list.filter(r => rowCur(r) === state.shipCur);
       }
       if (tab === 'custody' && state.selectedEntityId !== 'all') {
         const ep = (state.currentUser.data.employeeProfiles || []).find(p => p.id === state.selectedEntityId);
@@ -1977,6 +2060,41 @@
       }
       const dk = r => (tab === 'custody' ? (r.receiveDate || r.date) : r.date) || '';
       return list.slice().reverse().sort((a, b) => dk(a) < dk(b) ? -1 : dk(a) > dk(b) ? 1 : 0);
+    }
+
+    function showBalanceBox(tab, rows, title) {
+      const bb = document.getElementById('balance-box');
+      const dm = byCur(rows, tab, r => r.amountDue), pm = byCur(rows, tab, sumPayments);
+      const entries = (Object.keys(dm).length ? Object.keys(dm) : ['EGP']).map(c => ({ c, b: signedBal(tab, dm[c] || 0, pm[c] || 0) }));
+      const bal = entries.length === 1 ? entries[0].b : 0;
+      const boxCls = bal > 0 ? 'border-rose-300 bg-rose-50' : bal < 0 ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white';
+      bb.className = '';
+      bb.innerHTML = `<div class="rounded-2xl border-2 ${boxCls} p-4 flex flex-wrap items-center justify-between gap-3">
+        <div><p class="text-sm font-extrabold text-slate-800">${title}</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">لنا = أخضر بالسالب • له = أحمر بالموجب</p></div>
+        <div class="space-y-1">${entries.map(e => `<div class="flex items-baseline gap-2"><span dir="ltr" class="text-3xl font-extrabold ${balCls(e.b)}">${formatNum(e.b)} ${e.c}</span><span class="text-base font-extrabold ${balCls(e.b)}">${balWord(e.b)}</span></div>`).join('')}</div>
+      </div>`;
+    }
+
+    window.setShipCur = (c) => { state.shipCur = (state.shipCur === c) ? 'all' : c; renderApp(); };
+    function showShippingSides(sp) {
+      const bb = document.getElementById('balance-box');
+      const all = getFilteredRows('shipping', { ignoreCur: true });
+      const side = (c, label) => {
+        const rs = all.filter(r => rowCur(r) === c);
+        const due = rs.reduce((a, r) => a + (Number(r.amountDue) || 0), 0), paid = rs.reduce((a, r) => a + sumPayments(r), 0);
+        const b = signedBal('shipping', due, paid);
+        const boxCls = b > 0 ? 'border-rose-300 bg-rose-50' : b < 0 ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white';
+        return `<button type="button" onclick="setShipCur('${c}')" class="text-start rounded-2xl border-2 ${boxCls} ${state.shipCur === c ? 'ring-2 ring-[#163a5f]' : ''} p-4 w-full transition hover:shadow">
+          <div class="flex items-center justify-between"><span class="text-sm font-extrabold text-slate-800">${label}</span><span class="text-[11px] text-slate-500">${rs.length} حركة</span></div>
+          <div class="grid grid-cols-3 gap-2 mt-2 text-xs"><div><span class="text-slate-500 block">المطلوب دفعه</span><strong>${money(due, c)}</strong></div><div><span class="text-slate-500 block">تم دفع</span><strong class="text-emerald-700">${money(paid, c)}</strong></div><div><span class="text-slate-500 block">الباقي</span><strong dir="ltr" class="${balCls(b)}">${formatNum(b)} ${c} ${balWord(b)}</strong></div></div>
+        </button>`;
+      };
+      bb.className = '';
+      bb.innerHTML = `<div class="space-y-2">
+        <div class="flex items-center justify-between gap-2"><p class="text-sm font-extrabold text-slate-800">${sp ? sp.company : 'كل شركات الشحن'}</p>${state.shipCur && state.shipCur !== 'all' ? '<button type="button" onclick="setShipCur(state.shipCur)" class="text-xs font-bold text-[#163a5f] underline">عرض الجهتين</button>' : '<span class="text-[11px] text-slate-500">اضغط على جهة لعرض حركاتها فقط</span>'}</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${side('EGP', 'جهة الجنيه المصري (EGP)')}${side('$', 'جهة الدولار ($)')}</div>
+        <p class="text-[11px] text-slate-500">لنا = أخضر بالسالب • له = أحمر بالموجب</p></div>`;
     }
 
     function renderKPIs() {
@@ -2060,6 +2178,13 @@
           kpiCard('إجمالي المستلم / المدفوع', formatNum(totalPaid), 'تحصيلات المبيعات', 'text-emerald-700') +
           kpiCard('إجمالي الباقي', formatNum(totalRem), 'المطلوب - المستلم', totalRem > 0 ? 'text-rose-600' : 'text-emerald-700') +
           kpiCard('وزن الحاويات (شحن دولي)', formatNum(containerTons) + ' طن', 'إجمالي أوزان الحاويات', 'text-[#163a5f]');
+      } else if (state.activeTab === 'shipping') {
+        const sp = (d.shippingProfiles || []).find(p => p.id === state.selectedEntityId);
+        grid.innerHTML =
+          kpiCard('شركات الشحن المسجلة', (d.shippingProfiles || []).length, `${rows.length} حركة`) +
+          kpiCard('إجمالي المطلوب دفعه', curText(byCur(rows, 'shipping', r => r.amountDue)), 'مستحقات شركات الشحن', 'text-slate-900') +
+          kpiCard('إجمالي المسدد', curText(byCur(rows, 'shipping', sumPayments)), 'المدفوع لشركات الشحن', 'text-emerald-700');
+        showShippingSides(sp);
       } else if (state.activeTab === 'expenses') {
         const amts = rows.map(r => Number(r.amount) || 0);
         const tot = amts.reduce((a, v) => a + v, 0);
@@ -2153,6 +2278,25 @@
           const sumRem = sumDue - sumPaid; const gD = byCur(rows, state.activeTab, r => r.amountDue), gP = byCur(rows, state.activeTab, sumPayments);
           tfoot.innerHTML = `<tr><td colspan="4" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${curText(gD)}</td><td class="px-4 py-3 text-sm font-extrabold text-sky-700">${curText(byCur(rows, state.activeTab, r => r.advancePayment))}</td><td class="px-4 py-3 text-sm font-extrabold text-emerald-700">${curText(gP)}</td><td class="px-4 py-3 text-sm font-extrabold">${balLines(state.activeTab, gD, gP)}</td><td colspan="2"></td></tr>`;
         }
+      } else if (state.activeTab === 'shipping') {
+        const profiles = d.shippingProfiles || [];
+        thead.innerHTML = `<tr><th class="px-4 py-3">التاريخ</th><th class="px-4 py-3">البيان</th><th class="px-4 py-3">المطلوب دفعه</th><th class="px-4 py-3">تم دفع (بتاريخ الدفع)</th><th class="px-4 py-3">الباقي (لنا − / له +)</th>${actionsHeader}</tr>`;
+        rows = rows.filter(r => {
+          const prof = profiles.find(p => p.id === r.entityId);
+          const hay = (r.date + ' ' + r.desc + ' ' + (prof ? prof.company + ' ' + (prof.address || '') : '')).toLowerCase();
+          return !q || hay.includes(q);
+        });
+        tbody.innerHTML = rows.map(r => {
+          const due = Number(r.amountDue) || 0, paid = sumPayments(r), cur = rowCur(r);
+          const prof = profiles.find(p => p.id === r.entityId);
+          const profTag = prof ? `<span class="block text-[11px] text-[#163a5f] font-semibold">${prof.company}</span>` : '';
+          const payLines = (Array.isArray(r.payments) ? r.payments.slice().sort(byDateAsc) : []).map(p => `<div class="text-[11px] text-slate-500 whitespace-nowrap">${money(p.amount, cur)} (${p.date || '-'})</div>`).join('');
+          return `<tr class="hover:bg-slate-50"><td class="px-4 py-3 whitespace-nowrap">${r.date}</td><td class="px-4 py-3 font-bold">${r.desc}${profTag}</td><td class="px-4 py-3 font-bold text-slate-900">${money(due, cur)}</td><td class="px-4 py-3"><div class="font-extrabold text-emerald-700">${money(paid, cur)}</div>${payLines}<button type="button" onclick="openPaymentModal('shipping','${r.id}')" class="mt-1 px-2 py-0.5 text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-md transition">+ إضافة دفعة</button></td><td class="px-4 py-3 whitespace-nowrap">${balBadge(signedBal('shipping', due, paid), cur)}</td>${actionBtns(r.id)}</tr>`;
+        }).join('');
+        if (rows.length) {
+          const gD = byCur(rows, 'shipping', r => r.amountDue), gP = byCur(rows, 'shipping', sumPayments);
+          tfoot.innerHTML = `<tr><td colspan="2" class="px-4 py-3 text-left text-sm font-bold text-slate-700">الإجمالي:</td><td class="px-4 py-3 text-sm font-extrabold text-slate-900">${curText(gD)}</td><td class="px-4 py-3 text-sm font-extrabold text-emerald-700">${curText(gP)}</td><td class="px-4 py-3 text-sm font-extrabold">${balLines('shipping', gD, gP)}</td><td></td></tr>`;
+        }
       } else if (state.activeTab === 'workers') {
         thead.innerHTML = `<tr><th class="px-3 py-3">م</th><th class="px-4 py-3">الاسم</th><th class="px-3 py-3">التاريخ</th><th class="px-3 py-3">اليومية</th><th class="px-4 py-3 text-center">مربعات الحضور والغياب (7 أيام)</th><th class="px-3 py-3">إجمالي الأيام</th><th class="px-3 py-3">السلف</th><th class="px-3 py-3">المكافآت</th><th class="px-3 py-3">الصافي</th>${actionsHeader}</tr>`;
         rows = rows.filter(r => !q || r.name.toLowerCase().includes(q));
@@ -2241,15 +2385,20 @@
         workers: 'كشف حساب يوميات وحضور العمال',
         warehouse: 'بيان حركة المخزون والجرد',
         sales: 'بيان المبيعات والشحن الدولي',
-        expenses: 'كشف المصروفات'
+        expenses: 'كشف المصروفات',
+        shipping: 'كشف حساب شركة شحن'
       };
 
       const workerSel = document.getElementById('pdf-worker-select');
-      let rows = getFilteredRows(state.activeTab);
+      let rows = getFilteredRows(state.activeTab, { ignoreCur: true });
       let entityBanner = '';
       let tableHtml = '';
       let summaryHtml = '';
 
+      if (state.activeTab === 'shipping') {
+        const sp = (d.shippingProfiles || []).find(p => p.id === state.selectedEntityId);
+        if (sp) entityBanner = `<div class="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-4"><div><span class="text-slate-500">اسم الشركة:</span> <strong>${sp.company}</strong></div><div><span class="text-slate-500">العنوان:</span> <strong>${sp.address || '-'}</strong></div></div>`;
+      }
       if (state.activeTab === 'custody') {
         const ep = (d.employeeProfiles || []).find(p => p.id === state.selectedEntityId);
         if (ep) entityBanner = `<div class="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-4"><div><span class="text-slate-500">الموظف:</span> <strong>${ep.name}</strong></div><div><span class="text-slate-500">الوظيفة:</span> <strong>${ep.job || '-'}</strong></div><div><span class="text-slate-500">الموبايل:</span> <strong dir="ltr">${ep.phone || '-'}</strong></div></div>`;
@@ -2332,6 +2481,27 @@
             </tbody>
             <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="9" class="p-2.5 border border-slate-300 text-left">إجمالي الباقي بالمخزن:</td><td colspan="2" class="p-2.5 border border-slate-300 text-[#163a5f] text-sm">${formatNum(totalRem)}</td></tr></tfoot>
           </table>`;
+      } else if (state.activeTab === 'shipping') {
+        const tc = 'p-2 border border-slate-300';
+        const section = (c, label) => {
+          const rs = rows.filter(r => rowCur(r) === c);
+          const due = rs.reduce((a, r) => a + (Number(r.amountDue) || 0), 0), paid = rs.reduce((a, r) => a + sumPayments(r), 0);
+          const b = signedBal('shipping', due, paid);
+          const body = rs.map(r => {
+            const dv = Number(r.amountDue) || 0, pd = sumPayments(r), rb = signedBal('shipping', dv, pd);
+            const paysTxt = (r.payments || []).slice().sort(byDateAsc).map(p => `${money(p.amount, c)} (${p.date || '-'})`).join('<br>');
+            return `<tr><td class="${tc}">${r.date}</td><td class="${tc} font-bold">${r.desc}</td><td class="${tc}">${money(dv, c)}</td><td class="${tc}"><strong>${money(pd, c)}</strong>${paysTxt ? '<br><span class="text-[10px] text-slate-500">' + paysTxt + '</span>' : ''}</td><td class="${tc} font-bold ${balCls(rb)}" dir="ltr">${formatNum(rb)} ${c}</td></tr>`;
+          }).join('') || `<tr><td colspan="5" class="${tc} text-center text-slate-400">لا توجد حركات</td></tr>`;
+          return { b, html: `<h4 class="font-extrabold text-sm mt-4 mb-1 text-[#163a5f]">${label}</h4>
+            <table class="w-full text-xs border-collapse border border-slate-300">
+              <thead><tr class="bg-[#163a5f] text-white"><th class="${tc}">التاريخ</th><th class="${tc}">البيان</th><th class="${tc}">المطلوب دفعه</th><th class="${tc}">تم دفع (بتاريخ الدفع)</th><th class="${tc}">الباقي</th></tr></thead>
+              <tbody>${body}</tbody>
+              <tfoot><tr class="bg-slate-100 font-extrabold"><td colspan="2" class="p-2.5 border border-slate-300 text-left">الإجمالي:</td><td class="p-2.5 border border-slate-300">${money(due, c)}</td><td class="p-2.5 border border-slate-300 text-emerald-700">${money(paid, c)}</td><td class="p-2.5 border border-slate-300 ${balCls(b)}" dir="ltr">${formatNum(b)} ${c} ${balWord(b)}</td></tr></tfoot>
+            </table>` };
+        };
+        const eg = section('EGP', 'جهة الجنيه المصري (EGP)'), us = section('$', 'جهة الدولار ($)');
+        tableHtml = eg.html + us.html;
+        summaryHtml = `<div class="mt-4 p-3 border-2 border-slate-300 rounded-xl text-sm font-extrabold space-y-1"><div>ملخص الحساب:</div><div class="${balCls(eg.b)}" dir="ltr">EGP: ${formatNum(eg.b)} ${balWord(eg.b)}</div><div class="${balCls(us.b)}" dir="ltr">$: ${formatNum(us.b)} ${balWord(us.b)}</div></div>`;
       } else if (state.activeTab === 'expenses') {
         const tot = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
         tableHtml = `
@@ -2408,7 +2578,31 @@
 
     document.getElementById('pdf-worker-select').addEventListener('change', buildPDFStatement);
     document.getElementById('close-pdf-modal').addEventListener('click', () => document.getElementById('pdf-modal').classList.add('hidden'));
-    document.getElementById('print-pdf-btn').addEventListener('click', () => window.print());
+    // اسم ملف الـ PDF: اسم الصفحة + اسم الشخص/الشركة المختارة + تاريخ التنزيل
+    function pdfFileBase() {
+      const d = state.currentUser.data, tab = state.activeTab, id = state.selectedEntityId;
+      const names = {
+        ar: { custody: 'عهدة', suppliers: 'كشف حساب مورد', clients: 'كشف حساب عميل', shipping: 'كشف حساب شركة شحن', workers: 'كشف يوميات العمال', warehouse: 'بيان المخزن', sales: 'بيان المبيعات', expenses: 'كشف المصروفات' },
+        en: { custody: 'Custody', suppliers: 'Supplier statement', clients: 'Client statement', shipping: 'Shipping company statement', workers: 'Workers statement', warehouse: 'Warehouse statement', sales: 'Sales statement', expenses: 'Expenses statement' }
+      };
+      let who = '';
+      if (tab === 'workers') {
+        const ws = document.getElementById('pdf-worker-select');
+        if (ws && !ws.classList.contains('hidden') && ws.value !== 'all') who = (d.workers.find(w => w.id === ws.value) || {}).name || '';
+      } else if (id !== 'all') {
+        const list = tab === 'custody' ? d.employeeProfiles : tab === 'suppliers' ? d.supplierProfiles : tab === 'clients' ? d.clientProfiles : tab === 'shipping' ? d.shippingProfiles : null;
+        const prof = (list || []).find(x => x.id === id);
+        if (prof) who = prof.company || prof.name || '';
+      }
+      return [(names[LANG] || names.ar)[tab] || 'Statement', who, todayISO()].filter(Boolean).join(' ')
+        .replace(/[\\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    document.getElementById('print-pdf-btn').addEventListener('click', () => {
+      const oldTitle = document.title;
+      document.title = pdfFileBase();
+      window.addEventListener('afterprint', () => { document.title = oldTitle; }, { once: true });
+      window.print();
+    });
     document.getElementById('download-pdf-btn').addEventListener('click', async () => {
       const el = document.getElementById('pdf-content');
       const btn = document.getElementById('download-pdf-btn');
@@ -2429,7 +2623,7 @@
         await new Promise(r => setTimeout(r, 150));
         await html2pdf().set({
           margin: [8, 8, 8, 8],
-          filename: `kashf_${state.activeTab}_${todayISO()}.pdf`,
+          filename: pdfFileBase() + '.pdf',
           image: { type: 'jpeg', quality: 0.98 },
           html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, useCORS: true },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
@@ -2574,6 +2768,17 @@
                  amountAndAdvanceRow +
                  firstPayFields +
                  fieldInput('notes', 'ملاحظات', 'text', existing?.notes ?? '');
+      } else if (state.activeTab === 'shipping') {
+        const profiles = state.currentUser.data.shippingProfiles || [];
+        const selectedEntity = existing?.entityId || (state.selectedEntityId !== 'all' ? state.selectedEntityId : '');
+        const entitySelect = `<div><label class="block text-xs font-bold text-slate-700 mb-1">شركة الشحن</label><select name="entityId" class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-[#163a5f] outline-none text-sm bg-white"><option value="">-- عام (بدون تحديد) --</option>${profiles.map(p => `<option value="${p.id}" ${p.id === selectedEntity ? 'selected' : ''}>${p.company}</option>`).join('')}</select></div>`;
+        const curSel = existing ? rowCur(existing) : (state.shipCur && state.shipCur !== 'all' ? state.shipCur : 'EGP');
+        const firstPay = existing ? '' : `<div class="grid grid-cols-2 gap-3">${fieldInput('initialPaid', 'تم دفع (اختياري)', 'number', 0, false)}${fieldInput('initialPaidDate', 'تاريخ الدفع', 'date', todayISO(), false)}</div>`;
+        fields = entitySelect +
+                 fieldInput('date', 'التاريخ', 'date', existing?.date || todayISO(), true) +
+                 fieldInput('desc', 'البيان', 'text', existing?.desc ?? '', true) +
+                 `<div class="grid grid-cols-2 gap-3">${fieldInput('amountDue', 'المطلوب دفعه', 'number', existing?.amountDue ?? '', true)}<div><label class="block text-xs font-bold text-slate-700 mb-1">العملة</label><select name="currency" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold focus:ring-2 focus:ring-[#163a5f] outline-none"><option value="EGP" ${curSel === 'EGP' ? 'selected' : ''}>EGP — جنيه مصري</option><option value="$" ${curSel === '$' ? 'selected' : ''}>$ — دولار</option></select></div></div>` +
+                 firstPay;
       } else if (state.activeTab === 'expenses') {
         fields = fieldInput('date', 'التاريخ', 'date', existing?.date || todayISO(), true) +
                  fieldInput('desc', 'البيان', 'text', existing?.desc ?? '', true) +
@@ -2815,7 +3020,7 @@
       } else {
         obj.id = 'id_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
         if (state.activeTab === 'workers') obj.days = [1, 1, 1, 1, 1, 1, 0];
-        if (state.activeTab === 'suppliers' || state.activeTab === 'clients' || state.activeTab === 'sales') {
+        if (state.activeTab === 'suppliers' || state.activeTab === 'clients' || state.activeTab === 'sales' || state.activeTab === 'shipping') {
           obj.payments = initPaid > 0 ? [{ amount: initPaid, date: initDate, note: '' }] : [];
         }
         list.unshift(obj);
@@ -2854,13 +3059,14 @@
       const due = Number(row.amountDue) || 0;
       const paid = sumPayments(row);
       const rem = due - paid;
+      const pc = tab === 'shipping' ? ' ' + rowCur(row) : (tab === 'suppliers' || tab === 'clients') ? ' ' + curOf(tab, row.entityId) : '';
 
       document.getElementById('payment-summary-box').innerHTML = `
         <div class="font-bold text-slate-900">${row.desc || row.item || '-'}</div>
         <div class="flex flex-wrap gap-3 pt-1">
-          <span>المطلوب: <strong>${formatNum(due)}</strong></span>
-          <span class="text-emerald-700">المدفوع: <strong>${formatNum(paid)}</strong></span>
-          <span class="${rem > 0 ? 'text-rose-600' : 'text-emerald-700'}">الباقي: <strong>${formatNum(rem)}</strong></span>
+          <span>المطلوب: <strong>${formatNum(due)}${pc}</strong></span>
+          <span class="text-emerald-700">المدفوع: <strong>${formatNum(paid)}${pc}</strong></span>
+          <span class="${rem > 0 ? 'text-rose-600' : 'text-emerald-700'}">الباقي: <strong>${formatNum(rem)}${pc}</strong></span>
         </div>
       `;
 
@@ -2871,7 +3077,7 @@
         histEl.innerHTML = row.payments.map((p, idx) => ({ p, idx })).sort((a, b) => byDateAsc(a.p, b.p)).map(({ p, idx }) => `
           <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
             <div>
-              <strong class="text-emerald-700">${formatNum(p.amount)}</strong>
+              <strong class="text-emerald-700">${formatNum(p.amount)}${pc}</strong>
               <span class="text-slate-500 mx-1.5">• ${p.date || '-'}</span>
               ${p.note ? `<span class="text-slate-600">(${p.note})</span>` : ''}
             </div>
@@ -3015,6 +3221,18 @@
                 amountDue: due,
                 payments: paid > 0 ? [{ amount: paid, date: dt, note: '' }] : [],
                 notes: String(pickField(r, ['ملاحظات', 'notes'], ''))
+              };
+            } else if (tab === 'shipping') {
+              const paidAmt = Number(pickField(r, ['تم دفع', 'المدفوع', 'paid'], 0)) || 0;
+              const payDate = normalizeExcelDate(pickField(r, ['تاريخ الدفع', 'payDate']));
+              return {
+                id,
+                entityId: state.selectedEntityId !== 'all' ? state.selectedEntityId : '',
+                date: normalizeExcelDate(pickField(r, ['التاريخ', 'تاريخ', 'date'])),
+                desc: String(pickField(r, ['البيان', 'بيان', 'desc'], '-')),
+                amountDue: Number(pickField(r, ['المطلوب دفعه', 'المطلوب', 'amountDue'], 0)) || 0,
+                currency: /\$|دولار|usd/i.test(String(pickField(r, ['العملة', 'currency'], ''))) ? '$' : 'EGP',
+                payments: paidAmt > 0 ? [{ amount: paidAmt, date: payDate || todayISO(), note: '' }] : []
               };
             } else if (tab === 'expenses') {
               return {
@@ -3200,7 +3418,7 @@
     });
 
 // ===================== اللغة: عربي / English =====================
-    const I18N = [["دفتر الحسابات والمخازن السحابي", "Cloud Accounts & Inventory Ledger"], ["دفتر الحسابات والمخازن", "Accounts & Inventory Ledger"], ["دخول تجريبي فوري (بيانات جاهزة)", "Instant demo login (sample data)"], ["دخول للحساب", "Sign in"], ["تسجيل الدخول", "Sign in"], ["إنشاء حساب جديد", "Create new account"], ["حساب جديد", "New account"], ["رقم التسجيل (الرمز السري للحساب)", "Registration number (account code)"], ["كلمة المرور (الباسوورد)", "Password"], ["مثال: 1001 أو اسم شركتك", "Example: 1001 or your company name"], ["إعدادات النسخ السحابي (للمزامنة بين الموبايل والكمبيوتر)", "Cloud settings (sync between phone and computer)"], ["إعدادات النسخ السحابي", "Cloud settings"], ["لتفتح نفس الحساب برقم التسجيل وكلمة المرور من أي موبايل أو كمبيوتر وتجد كل بياناتك محفوظة تلقائياً مجاناً", "Open the same account with your registration number and password from any phone or computer and find all your data saved automatically for free"], ["تم التصميم بواسطة", "Designed by"], ["شركة النيل لتجارة الفحم والتوريدات", "Nile Charcoal Trading & Supplies"], ["اسم شركتك (اضغط لتعديل البيانات)", "Your company (tap to edit)"], ["اسم شركتك (اضغط للتعديل)", "Your company (tap to edit)"], ["اسم شركتنا", "Our company name"], ["اضغط لتعديل بيانات ولوجو الشركة", "Tap to edit company details and logo"], ["أضف الرقم الضريبي والعنوان واسم صاحب المنشأة من بيانات الشركة", "Add the tax ID, address and owner name from Company Details"], ["بيانات الشركة واللوجو", "Company details & logo"], ["بيانات شركتنا ولوجو الواجهة", "Our company details and interface logo"], ["بيانات الشركة", "Company details"], ["حفظ بيانات الشركة", "Save company details"], ["حفظ وتفعيل المزامنة", "Save & enable sync"], ["حفظ التغييرات", "Save changes"], ["حفظ البيانات", "Save data"], ["حفظ النوع", "Save type"], ["حفظ محلي", "Local save"], ["حفظ كملف", "Save as file"], ["تسجيل الخروج", "Sign out"], ["مزامنة سحابية الآن", "Sync to cloud now"], ["نسخة احتياطية / تصدير", "Backup / export"], ["النسخ الاحتياطي ونقل البيانات", "Backup & data transfer"], ["تغيير الرقم الضريبي / كلمة المرور", "Change registration no. / password"], ["تغيير بيانات الدخول محتاج اتصال بالنت", "Changing login details requires an internet connection"], ["الرقم الضريبي / رقم التسجيل الجديد", "New registration number"], ["اتركيه فاضي لو مش هتغيريه", "Leave empty to keep it unchanged"], ["اتركيها فاضية لو مش هتغيريها", "Leave empty to keep it unchanged"], ["كلمة المرور الحالية (إجباري)", "Current password (required)"], ["كلمة المرور الجديدة", "New password"], ["تأكيد كلمة المرور الجديدة", "Confirm new password"], ["بعد التغيير، على باقي الموبايلات سجلي دخول بالرقم وكلمة المرور الجديدين", "After changing, sign in again on your other devices with the new number and password"], ["سيبي الخانة فاضية لو مش عايزة تغيريها. بياناتك وحركاتك مش هتتأثر", "Leave a field empty to keep it. Your data and transactions are not affected"], ["1. العهدة", "1. Custody"], ["2. الموردين", "2. Suppliers"], ["3. العملاء", "3. Clients"], ["4. العمال", "4. Workers"], ["5. المخازن", "5. Warehouse"], ["6. المبيعات", "6. Sales"], ["7. المصروفات", "7. Expenses"], ["شيت العهدة", "Custody sheet"], ["شيت المصروفات", "Expenses sheet"], ["ابحث في هذا الشيت", "Search this sheet"], ["كل التواريخ", "All dates"], ["كافة التواريخ", "All dates"], ["الفترة الزمنية", "Date range"], ["تصفية حسب", "Filter by"], ["الفترة", "Period"], ["تصدير", "Export"], ["استيراد", "Import"], ["طباعة", "Print"], ["تحميل كشف", "Download statement"], ["معاينة كشف الحساب / البيان", "Preview statement"], ["إضافة سجل", "Add record"], ["إضافة حركة عهدة", "Add custody entry"], ["إضافة حركة مورد", "Add supplier entry"], ["إضافة حركة عميل", "Add client entry"], ["إضافة عامل جديد", "Add new worker"], ["إضافة صنف للمخزن", "Add warehouse item"], ["إضافة عملية بيع", "Add sale"], ["إضافة مصروف", "Add expense"], ["بيع بالشكارة", "Sell by bag"], ["بيع مباشر", "Direct sale"], ["شحن حاويات (طن)", "Container shipment (tons)"], ["شحن حاويات", "Container shipment"], ["إضافة وربط", "Add & link"], ["إضافة دفعة", "Add payment"], ["إضافة الدفعة", "Add payment"], ["حذف الدفعة", "Delete payment"], ["حذف اللوجو", "Remove logo"], ["رفع لوجو", "Upload logo"], ["معاينة اللوجو", "Logo preview"], ["لوجو الشركة", "Company logo"], ["حذف المورد", "Delete supplier"], ["حذف العميل", "Delete client"], ["حذف الموظف", "Delete employee"], ["حذف ملف المورد", "Delete supplier"], ["حذف ملف العميل", "Delete client"], ["حذف ملف الموظف", "Delete employee"], ["هل تريد حذف", "Do you want to delete"], ["من القائمة؟ (سيتم إلغاء ربط حركاته مع الاحتفاظ بسجلاتها في الجدول)", "from the list? (Its link to transactions is removed; the records stay in the table.)"], ["تأكيد الحذف", "Confirm deletion"], ["نعم، حذف", "Yes, delete"], ["إلغاء الربط", "Unlink"], ["إلغاء", "Cancel"], ["حذف", "Delete"], ["تعديل بيانات المورد", "Edit supplier details"], ["تعديل بيانات العميل", "Edit client details"], ["تعديل بيانات الموظف", "Edit employee details"], ["تعديل البيانات", "Edit details"], ["تعديل السجل", "Edit record"], ["تعديل", "Edit"], ["تسجيل مورد جديد", "Register new supplier"], ["تسجيل عميل جديد", "Register new client"], ["تسجيل موظف جديد", "Register new employee"], ["عميل جديد سريع", "Quick new client"], ["اسم الشركة / العميل", "Company / client name"], ["اسم الشركة", "Company name"], ["اسم المسؤول / المالك", "Owner / manager name"], ["اسم صاحب المنشأة", "Business owner name"], ["صاحب المنشأة", "Business owner"], ["اسم الموظف", "Employee name"], ["اسم العامل", "Worker name"], ["اسم العميل (مربوط بقسم العملاء أرقام ووزن)", "Client name (linked to Clients: amounts & weight)"], ["اسم العميل", "Client name"], ["اسم المستلم", "Recipient name"], ["اسم المشرف", "Supervisor name"], ["اسم مستلم العهدة (اختر من الموظفين أو اكتب)", "Custody recipient (pick an employee or type)"], ["اسم مستلم العهدة", "Custody recipient"], ["العنوان بالتفصيل", "Full address"], ["العنوان", "Address"], ["رقم الموبايل", "Mobile number"], ["الموبايل", "Mobile"], ["الرقم الضريبي", "Tax ID"], ["الوظيفة", "Job title"], ["مثال: محاسب / سائق / مشرف", "e.g. accountant / driver / supervisor"], ["مثال: شركة النور لتجارة الفحم", "e.g. Al-Nour Charcoal Trading"], ["مثال: 123-456-789", "e.g. 123-456-789"], ["مثال: 2000", "e.g. 2000"], ["مثال: دفعة أولى / تحويل بنكي", "e.g. first payment / bank transfer"], ["العملة", "Currency"], ["جنيه مصري", "Egyptian pound"], ["دولار", "US dollar"], ["المورد", "Supplier"], ["الموردين المسجلين", "Registered suppliers"], ["الموردين", "Suppliers"], ["العميل / المشرف والعامل", "Client / supervisor & worker"], ["العميل", "Client"], ["العملاء المسجلين", "Registered clients"], ["العملاء", "Clients"], ["الموظف", "Employee"], ["العمال", "Workers"], ["العامل", "Worker"], ["المشرف", "Supervisor"], ["الكل", "All"], ["كل الموردين", "All suppliers"], ["كل العملاء", "All clients"], ["كل العمال", "All workers"], ["عام (بدون تحديد)", "General (unspecified)"], ["بدون عميل محدد", "No specific client"], ["اختر العميل من قائمة العملاء", "Pick the client from the clients list"], ["اكتب اسم العميل / الشركة أولاً", "Enter the client / company name first"], ["التاريخ", "Date"], ["تاريخ", "Date"], ["تاريخ الاستلام", "Receipt date"], ["تاريخ استلام العهدة", "Custody receipt date"], ["تاريخ التصفية / الصرف (اختياري الآن)", "Settlement / spending date (optional now)"], ["تاريخ التصفية", "Settlement date"], ["تاريخ الدفعة", "Payment date"], ["تاريخ الطباعة", "Print date"], ["البيان", "Description"], ["بيان المبيعات والشحن الدولي", "Sales & international shipping statement"], ["بيان حركة المخزون والجرد", "Inventory movement & stocktake statement"], ["بيان", "Statement"], ["المبلغ الإجمالي المطلوب (يُرحّل للعميل)", "Total amount due (carried to client)"], ["المبلغ المطلوب", "Amount due"], ["المبلغ المستلم", "Amount received"], ["المبلغ المدفوع", "Amount paid"], ["المبلغ", "Amount"], ["المطلوب دفعه (الوزن × السعر)", "Amount due (weight × price)"], ["المطلوب دفعه", "Amount due"], ["المطلوب - المستلم", "Due − received"], ["المطلوب", "Due"], ["المدفوع الآن (اختياري)", "Paid now (optional)"], ["تم الدفع الآن (اختياري)", "Paid now (optional)"], ["المدفوع (بالتاريخ)", "Paid (by date)"], ["المدفوع حالياً", "Currently paid"], ["المستلم / المدفوع", "Received / paid"], ["المستلم", "Received"], ["المدفوع", "Paid"], ["الدفعة المقدمة", "Advance payment"], ["الدفعات المقدمة المسجلة", "Recorded advance payments"], ["الدفعات المقدمة", "Advance payments"], ["الدفعات المسجلة بالتاريخ", "Payments recorded by date"], ["دفعة أولى", "First payment"], ["دفعة ثانية", "Second payment"], ["سجل الدفعات وإضافة دفعة", "Payment history & add payment"], ["لا توجد دفعات مسجلة بعد", "No payments recorded yet"], ["ملاحظة الدفعة (اختياري)", "Payment note (optional)"], ["ملاحظات", "Notes"], ["تحويل بنكي", "Bank transfer"], ["نقدي", "Cash"], ["عربون شحن", "Shipping deposit"], ["الباقي (لنا − / له +)", "Balance (owed to us − / we owe +)"], ["الباقي بالعجز والزيادة", "Balance (shortage / surplus)"], ["إجمالي الباقي بالمخزن", "Total warehouse balance"], ["الباقي بالمخزن", "Warehouse balance"], ["إجمالي الباقي", "Total balance"], ["الباقي", "Balance"], ["باقي", "Remaining"], ["لنا = أخضر بالسالب • له = أحمر بالموجب", "Owed to us = green (negative) • We owe = red (positive)"], ["لنا", "owed to us"], ["له", "we owe"], ["متوازن", "balanced"], ["عجز", "shortage"], ["زيادة", "surplus"], ["إجمالي العهدة المستلمة", "Total custody received"], ["إجمالي المنصرف", "Total spent"], ["إجمالي المطلوب دفعه", "Total amount due"], ["إجمالي الدفعات المقدمة", "Total advance payments"], ["إجمالي المسدد", "Total settled"], ["إجمالي المدفوع حالياً (شامل الدفعة المقدمة)", "Total paid so far (incl. advance)"], ["إجمالي المدفوع", "Total paid"], ["إجمالي المستلم / المدفوع", "Total received / paid"], ["إجمالي المبيعات المطلوبة", "Total sales due"], ["إجمالي المصروفات", "Total expenses"], ["إجمالي أوزان الحاويات", "Total container weights"], ["إجمالي وزن الحاويات (يُرحّل للعميل)", "Total container weight (carried to client)"], ["إجمالي أيام العمل", "Total work days"], ["إجمالي الأيام", "Total days"], ["إجمالي السلف", "Total advances"], ["إجمالي المكافآت", "Total bonuses"], ["إجمالي صافي المستحق", "Total net payable"], ["إجمالي الشكاير", "Total bags"], ["إجمالي الوزن", "Total weight"], ["إجمالي", "Total"], ["الإجمالي", "Total"], ["شامل الدفعات المقدمة", "Including advance payments"], ["قيمة الفواتير / التوريدات", "Invoices / supplies value"], ["في الفترة المحددة", "In the selected period"], ["عدد البنود", "Items"], ["عدد الحركات", "Transactions"], ["عدد الأصناف", "Item types"], ["عدد العمال", "Workers"], ["عدد الحاويات", "Containers"], ["عدد الشكاير (بند احتياطي)", "Bag count (spare)"], ["عدد الشكاير", "Bag count"], ["عدد (شكاير)", "Count (bags)"], ["عدد", "Count"], ["أكبر مصروف", "Largest expense"], ["متوسط المصروف", "Average expense"], ["مصروفات مسجلة", "Recorded expenses"], ["المصروفات", "Expenses"], ["المصروف", "Expense"], ["كشف المصروفات", "Expenses statement"], ["كشف حساب العهدة والمصروفات", "Custody & expenses statement"], ["كشف حساب عميل", "Client account statement"], ["كشف حساب مورد", "Supplier account statement"], ["كشف حساب يوميات وحضور العمال", "Workers' daily wages & attendance statement"], ["شحنات الحاويات", "Container shipments"], ["وزن الحاويات (شحن دولي)", "Container weight (international)"], ["عملية بيع", "Sale"], ["تحصيلات المبيعات", "Sales collections"], ["إجمالي المبيعات", "Total sales"], ["المبيعات", "Sales"], ["العهدة", "Custody"], ["المخازن", "Warehouse"], ["الموردين", "Suppliers"], ["الصنف (اختر من القائمة أو اكتب صنف جديد)", "Item (pick from list or type a new one)"], ["الصنف (اختر من قائمة الفحم أو اكتب)", "Item (pick from the charcoal list or type)"], ["الصنف (نوع الفحم)", "Item (charcoal type)"], ["الصنف ونوع الشكارة", "Item & bag type"], ["الصنف", "Item"], ["نوع الفحم", "Charcoal type"], ["نوع الشكارة (يدوي: سكر / علف...)", "Bag type (manual: sugar / feed...)"], ["نوع الشكارة", "Bag type"], ["نوع المبيعات", "Sale type"], ["النوع", "Type"], ["قائمة الأصناف المحفوظة", "Saved items list"], ["أضف نوع فحم جديد (مثال: فحم برتقال)", "Add a new charcoal type (e.g. orange charcoal)"], ["لا توجد أنواع محفوظة بعد. أضف نوع فحم من الأعلى", "No saved types yet. Add a charcoal type above"], ["تمت إضافة نوع الفحم للقائمة", "Charcoal type added to the list"], ["فحم حمضيات", "Citrus charcoal"], ["فحم جزورين", "Root charcoal"], ["فحم مانجو", "Mango charcoal"], ["فحم مضغوط", "Pressed charcoal"], ["فحم برتقال تصدير", "Orange charcoal (export)"], ["شكارة خيش 20 كجم", "Jute bag 20 kg"], ["شكارة سلفان 25 كجم", "Cellophane bag 25 kg"], ["شكارة سلفان", "Cellophane bag"], ["شكارة", "Bag"], ["حاوية", "Container"], ["حاويات", "Containers"], ["الوزن", "Weight"], ["وزن الشكارة", "Bag weight"], ["وزن الحاوية الواحدة (بالطن فقط)", "Weight per container (tons only)"], ["وزن الحاوية", "Container weight"], ["وحدة الوزن", "Weight unit"], ["كيلوجرام", "kg"], ["طن", "ton"], ["سعر الوزنة الواحدة", "Price per unit weight"], ["سعر الوزنة", "Unit weight price"], ["سعر الحاوية", "Container price"], ["السعر للحاوية الواحدة", "Price per container"], ["الكمية / الوزن", "Quantity / weight"], ["الوحدة", "Unit"], ["الفعلي", "Actual"], ["العدد الفعلي", "Actual count"], ["الجديد (الوارد)", "New (incoming)"], ["الجديد", "New"], ["الخرج (المنصرف)", "Out (issued)"], ["خرج", "Out"], ["صرف (المبلغ المصروف)", "Spent (amount)"], ["صرف", "Spent"], ["تحت التصفية", "Pending settlement"], ["تصفية الآن", "Settle now"], ["عهدة جارية لم تُصفّ بعد", "Active custody not yet settled"], ["إضافات المخزون", "Stock additions"], ["مسحوبات المخزون", "Stock withdrawals"], ["تسليم المخزن", "Warehouse delivery"], ["جرد أسبوعي", "Weekly stocktake"], ["الأجور + المكافآت - السلف", "Wages + bonuses − advances"], ["اليومية", "Daily wage"], ["الأيام", "Days"], ["أيام الحضور", "Attendance days"], ["الحضور", "Attendance"], ["لم يحضر", "Absent"], ["يوم ونص", "1.5 days"], ["يوم", "day"], ["السلف", "Advances"], ["المكافآت", "Bonuses"], ["الصافي", "Net"], ["صافي المستحق للعمال", "Net payable to workers"], ["مربعات الحضور والغياب", "Attendance boxes"], ["دليل مربعات الحضور والغياب (اضغط على المربع للتبديل)", "Attendance legend (tap a box to toggle)"], ["تُخصم من الصافي", "Deducted from net"], ["تُضاف للصافي", "Added to net"], ["إجراءات", "Actions"], ["الاسم", "Name"], ["م", "#"], ["ملاحظة", "Note"], ["اليوم", "Today"], ["من", "From"], ["إلى", "To"], ["مربوط بمبيعات الحاويات", "Linked to container sales"], ["مربوط بشحنات الحاويات", "Linked to container shipments"], ["هذه الحركة مربوطة تلقائياً بـ", "This entry is automatically linked to"], ["أي تعديل في الوزن أو المبلغ أو الدفعات ينعكس في القسمين معاً", "Any change to weight, amount or payments applies to both sections"], ["تم تسجيل العميل وربطه بالحاويات", "Client registered and linked to containers"], ["لا توجد سجلات في هذه الفترة الزمنية", "No records in this date range"], ["لا توجد بيانات مطابقة حالياً", "No matching data at the moment"], ["لا توجد بيانات للتصدير", "No data to export"], ["تم التسجيل بنجاح", "Registered successfully"], ["تم حفظ السجل بنجاح", "Record saved successfully"], ["تم الحفظ بنجاح", "Saved successfully"], ["تم الحذف بنجاح", "Deleted successfully"], ["تمت إضافة الدفعة بنجاح", "Payment added successfully"], ["تم حفظ بيانات الشركة واللوجو بنجاح", "Company details and logo saved"], ["تم إنشاء الحساب بنجاح", "Account created successfully"], ["تم تسجيل الدخول بنجاح", "Signed in successfully"], ["تم فتح الحساب التجريبي (رقم: 1001 / باسوورد: 1234)", "Demo account opened (no.: 1001 / password: 1234)"], ["تمت المزامنة السحابية بنجاح", "Cloud sync completed"], ["تعذر الاتصال بالسحابة — تغييراتك محفوظة على الجهاز وهتترفع تلقائياً", "Could not reach the cloud — your changes are saved on this device and will upload automatically"], ["تعذر الاتصال بالسحابة، جاري التحقق محلياً", "Could not reach the cloud, verifying locally"], ["تعذر التحقق من السحابة، جاري التحقق محلياً", "Could not verify with the cloud, verifying locally"], ["تعذر الاتصال بالسحابة", "Could not reach the cloud"], ["تم تحديث بياناتك من السحابة", "Your data was updated from the cloud"], ["تم الربط والمزامنة مع السحابة بنجاح", "Linked and synced with the cloud"], ["تم حفظ إعدادات السحابة", "Cloud settings saved"], ["تم حفظ الإعدادات لكن تعذر الاتصال بالسحابة", "Settings saved but the cloud is unreachable"], ["تم إلغاء الربط السحابي", "Cloud link removed"], ["تم تنزيل النسخة الاحتياطية", "Backup downloaded"], ["تمت استعادة النسخة الاحتياطية بنجاح", "Backup restored successfully"], ["ملف النسخة الاحتياطية غير صالح", "Invalid backup file"], ["تم تغيير بيانات الدخول بنجاح", "Login details changed successfully"], ["تحذير: مساحة التخزين على الجهاز ممتلئة، اعتمد على المزامنة السحابية ونزّل نسخة احتياطية", "Warning: device storage is full. Rely on cloud sync and download a backup"], ["متصل بالسحابة", "Cloud connected"], ["جاري المزامنة", "Syncing"], ["تعذرت المزامنة — سيُعاد تلقائياً", "Sync failed — will retry automatically"], ["لم يتم العثور على حساب بهذا الرقم، أو كلمة المرور غير صحيحة", "No account found with this number, or the password is incorrect"], ["لم يتم العثور على حساب بهذا الرقم", "No account found with this number"], ["كلمة المرور غير صحيحة", "Incorrect password"], ["كلمة المرور الحالية غير صحيحة", "Current password is incorrect"], ["كلمة المرور الجديدة لازم تكون 4 حروف أو أرقام على الأقل", "New password must be at least 4 characters"], ["تأكيد كلمة المرور غير مطابق", "Password confirmation does not match"], ["رقم التسجيل مسجل بالفعل على هذا الجهاز", "This registration number already exists on this device"], ["رقم التسجيل موجود بالفعل في السحابة، اختر تسجيل الدخول", "This registration number already exists in the cloud, choose Sign in"], ["الرقم ده مستخدم بالفعل على الجهاز", "This number is already used on this device"], ["الرقم ده مستخدم بالفعل في السحابة", "This number is already used in the cloud"], ["الرقم ده محجوز للحساب التجريبي", "This number is reserved for the demo account"], ["الحساب التجريبي مينفعش يتغير", "The demo account cannot be changed"], ["محاولات كثيرة، حاول بعد قليل", "Too many attempts, try again shortly"], ["مفيش تغيير تحفظيه", "No changes to save"], ["الملف فارغ أو لا يحتوي على صفوف بيانات", "The file is empty or has no data rows"], ["تم استيراد", "Imported"], ["تم تصدير ملف Excel (CSV)", "Excel (CSV) file exported"], ["تم تصدير ملف", "File exported"], ["تم تنزيل ملف", "File downloaded"], ["تعذر قراءة ملف", "Could not read file"], ["تعذر تحميل أداة", "Could not load tool"], ["جاري تحميل مكتبة", "Loading library"], ["جاري التجهيز", "Preparing"], ["معرف الجهة", "Entity ID"], ["سجل من", "Record from"], ["تنزيل نسخة احتياطية كاملة", "Download full backup"], ["استعادة من ملف", "Restore from file"], ["يمكنك تنزيل نسخة احتياطية كاملة لجميع الشيتات وبيانات الشركة كملف", "You can download a full backup of all sheets and company data as a file"], ["أو استعادتها على أي جهاز آخر", "or restore it on any other device"], ["ثم", "then"], ["جديد", "New"], ["سائق", "Driver"], ["محاسب", "Accountant"], ["مخزن 1", "Warehouse 1"], ["مصروف شهري", "Monthly expense"], ["إيجار المخزن", "Warehouse rent"], ["الصافي = (أيام الحضور × اليومية) + المكافآت - السلف", "Net = (attendance days × daily wage) + bonuses − advances"], ["معادلة حركة المخزون التلقائية (الوزن بالطن/كجم، نوع الشكارة، وعدد الشكاير)", "Automatic inventory movement formula (weight in tons/kg, bag type, bag count)"], ["الباقي = العدد الفعلي + الجديد - خرج", "Balance = actual count + new − out"], ["مبيعات حاويات (شحن دولي بالطن)", "Container sales (international, in tons)"], ["مبيعات حاويات (شحن دولي)", "Container sales (international)"], ["مبيعات بالشكارة", "Bag sales"], ["حاويات (شحن دولي)", "Containers (international)"], ["شحن دولي", "International shipping"], ["اضغط على", "Click"], ["للبدء", "to get started"], ["اختياري", "optional"], ["يمكنك إضافته الآن أو لاحقاً", "you can add it now or later"], ["لماذا نربط بـ", "Why link with"], ["بحساب الجيميل؟", "a Gmail account?"], ["ادخل على", "Go to"], ["بحساب Gmail الخاص بك وأنشئ مشروعاً جديداً", "with your own Gmail account and create a new project"], ["من القائمة اختر", "From the menu choose"], ["من إعدادات المشروع", "From Project Settings"], ["انسخ", "copy"], ["وضعهما هنا", "and paste them here"], ["ابدأ بـ", "start with"], ["و", "and"], ["مثال", "e.g."], ["رقم الحساب", "Account no."], ["حساب", "Account"], ["حفظ كملف PDF", "Save as PDF"], ["حركة", "entries"], ["متبقي", "remaining"], ["تصفية عهدة", "Settle custody of"], ["أيام", "days"], ["صفر", "zero"], ["توريد", "Supply"], ["فاتورة رقم", "Invoice no."], ["ميناء الإسكندرية", "Alexandria Port"], ["سكر", "Sugar"], ["بالشكارة", "by bag"], ["بالطن", "in tons"], ["كجم", "kg"], ["وعدد الشكاير", "and bag count"], ["شكاير", "bags"]];
+    const I18N = [["دفتر الحسابات والمخازن السحابي", "Cloud Accounts & Inventory Ledger"], ["دفتر الحسابات والمخازن", "Accounts & Inventory Ledger"], ["دخول تجريبي فوري (بيانات جاهزة)", "Instant demo login (sample data)"], ["دخول للحساب", "Sign in"], ["تسجيل الدخول", "Sign in"], ["إنشاء حساب جديد", "Create new account"], ["حساب جديد", "New account"], ["رقم التسجيل (الرمز السري للحساب)", "Registration number (account code)"], ["كلمة المرور (الباسوورد)", "Password"], ["مثال: 1001 أو اسم شركتك", "Example: 1001 or your company name"], ["إعدادات النسخ السحابي (للمزامنة بين الموبايل والكمبيوتر)", "Cloud settings (sync between phone and computer)"], ["إعدادات النسخ السحابي", "Cloud settings"], ["لتفتح نفس الحساب برقم التسجيل وكلمة المرور من أي موبايل أو كمبيوتر وتجد كل بياناتك محفوظة تلقائياً مجاناً", "Open the same account with your registration number and password from any phone or computer and find all your data saved automatically for free"], ["تم التصميم بواسطة", "Designed by"], ["شركة النيل لتجارة الفحم والتوريدات", "Nile Charcoal Trading & Supplies"], ["اسم شركتك (اضغط لتعديل البيانات)", "Your company (tap to edit)"], ["اسم شركتك (اضغط للتعديل)", "Your company (tap to edit)"], ["اسم شركتنا", "Our company name"], ["اضغط لتعديل بيانات ولوجو الشركة", "Tap to edit company details and logo"], ["أضف الرقم الضريبي والعنوان واسم صاحب المنشأة من بيانات الشركة", "Add the tax ID, address and owner name from Company Details"], ["بيانات الشركة واللوجو", "Company details & logo"], ["بيانات شركتنا ولوجو الواجهة", "Our company details and interface logo"], ["بيانات الشركة", "Company details"], ["حفظ بيانات الشركة", "Save company details"], ["حفظ وتفعيل المزامنة", "Save & enable sync"], ["حفظ التغييرات", "Save changes"], ["حفظ البيانات", "Save data"], ["حفظ النوع", "Save type"], ["حفظ محلي", "Local save"], ["حفظ كملف", "Save as file"], ["تسجيل الخروج", "Sign out"], ["مزامنة سحابية الآن", "Sync to cloud now"], ["نسخة احتياطية / تصدير", "Backup / export"], ["النسخ الاحتياطي ونقل البيانات", "Backup & data transfer"], ["تغيير الرقم الضريبي / كلمة المرور", "Change registration no. / password"], ["تغيير بيانات الدخول محتاج اتصال بالنت", "Changing login details requires an internet connection"], ["الرقم الضريبي / رقم التسجيل الجديد", "New registration number"], ["اتركيه فاضي لو مش هتغيريه", "Leave empty to keep it unchanged"], ["اتركيها فاضية لو مش هتغيريها", "Leave empty to keep it unchanged"], ["كلمة المرور الحالية (إجباري)", "Current password (required)"], ["كلمة المرور الجديدة", "New password"], ["تأكيد كلمة المرور الجديدة", "Confirm new password"], ["بعد التغيير، على باقي الموبايلات سجلي دخول بالرقم وكلمة المرور الجديدين", "After changing, sign in again on your other devices with the new number and password"], ["سيبي الخانة فاضية لو مش عايزة تغيريها. بياناتك وحركاتك مش هتتأثر", "Leave a field empty to keep it. Your data and transactions are not affected"], ["1. العهدة", "1. Custody"], ["2. الموردين", "2. Suppliers"], ["3. العملاء", "3. Clients"], ["4. العمال", "4. Workers"], ["5. المخازن", "5. Warehouse"], ["6. المبيعات", "6. Sales"], ["7. المصروفات", "7. Expenses"], ["شيت العهدة", "Custody sheet"], ["شيت المصروفات", "Expenses sheet"], ["ابحث في هذا الشيت", "Search this sheet"], ["كل التواريخ", "All dates"], ["كافة التواريخ", "All dates"], ["الفترة الزمنية", "Date range"], ["تصفية حسب", "Filter by"], ["الفترة", "Period"], ["تصدير", "Export"], ["استيراد", "Import"], ["طباعة", "Print"], ["تحميل كشف", "Download statement"], ["معاينة كشف الحساب / البيان", "Preview statement"], ["إضافة سجل", "Add record"], ["إضافة حركة عهدة", "Add custody entry"], ["إضافة حركة مورد", "Add supplier entry"], ["إضافة حركة عميل", "Add client entry"], ["إضافة عامل جديد", "Add new worker"], ["إضافة صنف للمخزن", "Add warehouse item"], ["إضافة عملية بيع", "Add sale"], ["إضافة مصروف", "Add expense"], ["بيع بالشكارة", "Sell by bag"], ["بيع مباشر", "Direct sale"], ["شحن حاويات (طن)", "Container shipment (tons)"], ["شحن حاويات", "Container shipment"], ["إضافة وربط", "Add & link"], ["إضافة دفعة", "Add payment"], ["إضافة الدفعة", "Add payment"], ["حذف الدفعة", "Delete payment"], ["حذف اللوجو", "Remove logo"], ["رفع لوجو", "Upload logo"], ["معاينة اللوجو", "Logo preview"], ["لوجو الشركة", "Company logo"], ["حذف المورد", "Delete supplier"], ["حذف العميل", "Delete client"], ["حذف الموظف", "Delete employee"], ["حذف ملف المورد", "Delete supplier"], ["حذف ملف العميل", "Delete client"], ["حذف ملف الموظف", "Delete employee"], ["هل تريد حذف", "Do you want to delete"], ["من القائمة؟ (سيتم إلغاء ربط حركاته مع الاحتفاظ بسجلاتها في الجدول)", "from the list? (Its link to transactions is removed; the records stay in the table.)"], ["تأكيد الحذف", "Confirm deletion"], ["نعم، حذف", "Yes, delete"], ["إلغاء الربط", "Unlink"], ["إلغاء", "Cancel"], ["حذف", "Delete"], ["تعديل بيانات المورد", "Edit supplier details"], ["تعديل بيانات العميل", "Edit client details"], ["تعديل بيانات الموظف", "Edit employee details"], ["تعديل البيانات", "Edit details"], ["تعديل السجل", "Edit record"], ["تعديل", "Edit"], ["تسجيل مورد جديد", "Register new supplier"], ["تسجيل عميل جديد", "Register new client"], ["تسجيل موظف جديد", "Register new employee"], ["عميل جديد سريع", "Quick new client"], ["اسم الشركة / العميل", "Company / client name"], ["اسم الشركة", "Company name"], ["اسم المسؤول / المالك", "Owner / manager name"], ["اسم صاحب المنشأة", "Business owner name"], ["صاحب المنشأة", "Business owner"], ["اسم الموظف", "Employee name"], ["اسم العامل", "Worker name"], ["اسم العميل (مربوط بقسم العملاء أرقام ووزن)", "Client name (linked to Clients: amounts & weight)"], ["اسم العميل", "Client name"], ["اسم المستلم", "Recipient name"], ["اسم المشرف", "Supervisor name"], ["اسم مستلم العهدة (اختر من الموظفين أو اكتب)", "Custody recipient (pick an employee or type)"], ["اسم مستلم العهدة", "Custody recipient"], ["العنوان بالتفصيل", "Full address"], ["العنوان", "Address"], ["رقم الموبايل", "Mobile number"], ["الموبايل", "Mobile"], ["الرقم الضريبي", "Tax ID"], ["الوظيفة", "Job title"], ["مثال: محاسب / سائق / مشرف", "e.g. accountant / driver / supervisor"], ["مثال: شركة النور لتجارة الفحم", "e.g. Al-Nour Charcoal Trading"], ["مثال: 123-456-789", "e.g. 123-456-789"], ["مثال: 2000", "e.g. 2000"], ["مثال: دفعة أولى / تحويل بنكي", "e.g. first payment / bank transfer"], ["العملة", "Currency"], ["جنيه مصري", "Egyptian pound"], ["دولار", "US dollar"], ["المورد", "Supplier"], ["الموردين المسجلين", "Registered suppliers"], ["الموردين", "Suppliers"], ["العميل / المشرف والعامل", "Client / supervisor & worker"], ["العميل", "Client"], ["العملاء المسجلين", "Registered clients"], ["العملاء", "Clients"], ["الموظف", "Employee"], ["العمال", "Workers"], ["العامل", "Worker"], ["المشرف", "Supervisor"], ["الكل", "All"], ["كل الموردين", "All suppliers"], ["كل العملاء", "All clients"], ["كل العمال", "All workers"], ["عام (بدون تحديد)", "General (unspecified)"], ["بدون عميل محدد", "No specific client"], ["اختر العميل من قائمة العملاء", "Pick the client from the clients list"], ["اكتب اسم العميل / الشركة أولاً", "Enter the client / company name first"], ["التاريخ", "Date"], ["تاريخ", "Date"], ["تاريخ الاستلام", "Receipt date"], ["تاريخ استلام العهدة", "Custody receipt date"], ["تاريخ التصفية / الصرف (اختياري الآن)", "Settlement / spending date (optional now)"], ["تاريخ التصفية", "Settlement date"], ["تاريخ الدفعة", "Payment date"], ["تاريخ الطباعة", "Print date"], ["البيان", "Description"], ["بيان المبيعات والشحن الدولي", "Sales & international shipping statement"], ["بيان حركة المخزون والجرد", "Inventory movement & stocktake statement"], ["بيان", "Statement"], ["المبلغ الإجمالي المطلوب (يُرحّل للعميل)", "Total amount due (carried to client)"], ["المبلغ المطلوب", "Amount due"], ["المبلغ المستلم", "Amount received"], ["المبلغ المدفوع", "Amount paid"], ["المبلغ", "Amount"], ["المطلوب دفعه (الوزن × السعر)", "Amount due (weight × price)"], ["المطلوب دفعه", "Amount due"], ["المطلوب - المستلم", "Due − received"], ["المطلوب", "Due"], ["المدفوع الآن (اختياري)", "Paid now (optional)"], ["تم الدفع الآن (اختياري)", "Paid now (optional)"], ["المدفوع (بالتاريخ)", "Paid (by date)"], ["المدفوع حالياً", "Currently paid"], ["المستلم / المدفوع", "Received / paid"], ["المستلم", "Received"], ["المدفوع", "Paid"], ["الدفعة المقدمة", "Advance payment"], ["الدفعات المقدمة المسجلة", "Recorded advance payments"], ["الدفعات المقدمة", "Advance payments"], ["الدفعات المسجلة بالتاريخ", "Payments recorded by date"], ["دفعة أولى", "First payment"], ["دفعة ثانية", "Second payment"], ["سجل الدفعات وإضافة دفعة", "Payment history & add payment"], ["لا توجد دفعات مسجلة بعد", "No payments recorded yet"], ["ملاحظة الدفعة (اختياري)", "Payment note (optional)"], ["ملاحظات", "Notes"], ["تحويل بنكي", "Bank transfer"], ["نقدي", "Cash"], ["عربون شحن", "Shipping deposit"], ["الباقي (لنا − / له +)", "Balance (owed to us − / we owe +)"], ["الباقي بالعجز والزيادة", "Balance (shortage / surplus)"], ["إجمالي الباقي بالمخزن", "Total warehouse balance"], ["الباقي بالمخزن", "Warehouse balance"], ["إجمالي الباقي", "Total balance"], ["الباقي", "Balance"], ["باقي", "Remaining"], ["لنا = أخضر بالسالب • له = أحمر بالموجب", "Owed to us = green (negative) • We owe = red (positive)"], ["لنا", "owed to us"], ["له", "we owe"], ["متوازن", "balanced"], ["عجز", "shortage"], ["زيادة", "surplus"], ["إجمالي العهدة المستلمة", "Total custody received"], ["إجمالي المنصرف", "Total spent"], ["إجمالي المطلوب دفعه", "Total amount due"], ["إجمالي الدفعات المقدمة", "Total advance payments"], ["إجمالي المسدد", "Total settled"], ["إجمالي المدفوع حالياً (شامل الدفعة المقدمة)", "Total paid so far (incl. advance)"], ["إجمالي المدفوع", "Total paid"], ["إجمالي المستلم / المدفوع", "Total received / paid"], ["إجمالي المبيعات المطلوبة", "Total sales due"], ["إجمالي المصروفات", "Total expenses"], ["إجمالي أوزان الحاويات", "Total container weights"], ["إجمالي وزن الحاويات (يُرحّل للعميل)", "Total container weight (carried to client)"], ["إجمالي أيام العمل", "Total work days"], ["إجمالي الأيام", "Total days"], ["إجمالي السلف", "Total advances"], ["إجمالي المكافآت", "Total bonuses"], ["إجمالي صافي المستحق", "Total net payable"], ["إجمالي الشكاير", "Total bags"], ["إجمالي الوزن", "Total weight"], ["إجمالي", "Total"], ["الإجمالي", "Total"], ["شامل الدفعات المقدمة", "Including advance payments"], ["قيمة الفواتير / التوريدات", "Invoices / supplies value"], ["في الفترة المحددة", "In the selected period"], ["عدد البنود", "Items"], ["عدد الحركات", "Transactions"], ["عدد الأصناف", "Item types"], ["عدد العمال", "Workers"], ["عدد الحاويات", "Containers"], ["عدد الشكاير (بند احتياطي)", "Bag count (spare)"], ["عدد الشكاير", "Bag count"], ["عدد (شكاير)", "Count (bags)"], ["عدد", "Count"], ["أكبر مصروف", "Largest expense"], ["متوسط المصروف", "Average expense"], ["مصروفات مسجلة", "Recorded expenses"], ["المصروفات", "Expenses"], ["المصروف", "Expense"], ["كشف المصروفات", "Expenses statement"], ["كشف حساب العهدة والمصروفات", "Custody & expenses statement"], ["كشف حساب عميل", "Client account statement"], ["كشف حساب مورد", "Supplier account statement"], ["كشف حساب يوميات وحضور العمال", "Workers' daily wages & attendance statement"], ["شحنات الحاويات", "Container shipments"], ["وزن الحاويات (شحن دولي)", "Container weight (international)"], ["عملية بيع", "Sale"], ["تحصيلات المبيعات", "Sales collections"], ["إجمالي المبيعات", "Total sales"], ["المبيعات", "Sales"], ["العهدة", "Custody"], ["المخازن", "Warehouse"], ["الموردين", "Suppliers"], ["الصنف (اختر من القائمة أو اكتب صنف جديد)", "Item (pick from list or type a new one)"], ["الصنف (اختر من قائمة الفحم أو اكتب)", "Item (pick from the charcoal list or type)"], ["الصنف (نوع الفحم)", "Item (charcoal type)"], ["الصنف ونوع الشكارة", "Item & bag type"], ["الصنف", "Item"], ["نوع الفحم", "Charcoal type"], ["نوع الشكارة (يدوي: سكر / علف...)", "Bag type (manual: sugar / feed...)"], ["نوع الشكارة", "Bag type"], ["نوع المبيعات", "Sale type"], ["النوع", "Type"], ["قائمة الأصناف المحفوظة", "Saved items list"], ["أضف نوع فحم جديد (مثال: فحم برتقال)", "Add a new charcoal type (e.g. orange charcoal)"], ["لا توجد أنواع محفوظة بعد. أضف نوع فحم من الأعلى", "No saved types yet. Add a charcoal type above"], ["تمت إضافة نوع الفحم للقائمة", "Charcoal type added to the list"], ["فحم حمضيات", "Citrus charcoal"], ["فحم جزورين", "Root charcoal"], ["فحم مانجو", "Mango charcoal"], ["فحم مضغوط", "Pressed charcoal"], ["فحم برتقال تصدير", "Orange charcoal (export)"], ["شكارة خيش 20 كجم", "Jute bag 20 kg"], ["شكارة سلفان 25 كجم", "Cellophane bag 25 kg"], ["شكارة سلفان", "Cellophane bag"], ["شكارة", "Bag"], ["حاوية", "Container"], ["حاويات", "Containers"], ["الوزن", "Weight"], ["وزن الشكارة", "Bag weight"], ["وزن الحاوية الواحدة (بالطن فقط)", "Weight per container (tons only)"], ["وزن الحاوية", "Container weight"], ["وحدة الوزن", "Weight unit"], ["كيلوجرام", "kg"], ["طن", "ton"], ["سعر الوزنة الواحدة", "Price per unit weight"], ["سعر الوزنة", "Unit weight price"], ["سعر الحاوية", "Container price"], ["السعر للحاوية الواحدة", "Price per container"], ["الكمية / الوزن", "Quantity / weight"], ["الوحدة", "Unit"], ["الفعلي", "Actual"], ["العدد الفعلي", "Actual count"], ["الجديد (الوارد)", "New (incoming)"], ["الجديد", "New"], ["الخرج (المنصرف)", "Out (issued)"], ["خرج", "Out"], ["صرف (المبلغ المصروف)", "Spent (amount)"], ["صرف", "Spent"], ["تحت التصفية", "Pending settlement"], ["تصفية الآن", "Settle now"], ["عهدة جارية لم تُصفّ بعد", "Active custody not yet settled"], ["إضافات المخزون", "Stock additions"], ["مسحوبات المخزون", "Stock withdrawals"], ["تسليم المخزن", "Warehouse delivery"], ["جرد أسبوعي", "Weekly stocktake"], ["الأجور + المكافآت - السلف", "Wages + bonuses − advances"], ["اليومية", "Daily wage"], ["الأيام", "Days"], ["أيام الحضور", "Attendance days"], ["الحضور", "Attendance"], ["لم يحضر", "Absent"], ["يوم ونص", "1.5 days"], ["يوم", "day"], ["السلف", "Advances"], ["المكافآت", "Bonuses"], ["الصافي", "Net"], ["صافي المستحق للعمال", "Net payable to workers"], ["مربعات الحضور والغياب", "Attendance boxes"], ["دليل مربعات الحضور والغياب (اضغط على المربع للتبديل)", "Attendance legend (tap a box to toggle)"], ["تُخصم من الصافي", "Deducted from net"], ["تُضاف للصافي", "Added to net"], ["إجراءات", "Actions"], ["الاسم", "Name"], ["م", "#"], ["ملاحظة", "Note"], ["اليوم", "Today"], ["من", "From"], ["إلى", "To"], ["مربوط بمبيعات الحاويات", "Linked to container sales"], ["مربوط بشحنات الحاويات", "Linked to container shipments"], ["هذه الحركة مربوطة تلقائياً بـ", "This entry is automatically linked to"], ["أي تعديل في الوزن أو المبلغ أو الدفعات ينعكس في القسمين معاً", "Any change to weight, amount or payments applies to both sections"], ["تم تسجيل العميل وربطه بالحاويات", "Client registered and linked to containers"], ["لا توجد سجلات في هذه الفترة الزمنية", "No records in this date range"], ["لا توجد بيانات مطابقة حالياً", "No matching data at the moment"], ["لا توجد بيانات للتصدير", "No data to export"], ["تم التسجيل بنجاح", "Registered successfully"], ["تم حفظ السجل بنجاح", "Record saved successfully"], ["تم الحفظ بنجاح", "Saved successfully"], ["تم الحذف بنجاح", "Deleted successfully"], ["تمت إضافة الدفعة بنجاح", "Payment added successfully"], ["تم حفظ بيانات الشركة واللوجو بنجاح", "Company details and logo saved"], ["تم إنشاء الحساب بنجاح", "Account created successfully"], ["تم تسجيل الدخول بنجاح", "Signed in successfully"], ["تم فتح الحساب التجريبي (رقم: 1001 / باسوورد: 1234)", "Demo account opened (no.: 1001 / password: 1234)"], ["تمت المزامنة السحابية بنجاح", "Cloud sync completed"], ["تعذر الاتصال بالسحابة — تغييراتك محفوظة على الجهاز وهتترفع تلقائياً", "Could not reach the cloud — your changes are saved on this device and will upload automatically"], ["تعذر الاتصال بالسحابة، جاري التحقق محلياً", "Could not reach the cloud, verifying locally"], ["تعذر التحقق من السحابة، جاري التحقق محلياً", "Could not verify with the cloud, verifying locally"], ["تعذر الاتصال بالسحابة", "Could not reach the cloud"], ["تم تحديث بياناتك من السحابة", "Your data was updated from the cloud"], ["تم الربط والمزامنة مع السحابة بنجاح", "Linked and synced with the cloud"], ["تم حفظ إعدادات السحابة", "Cloud settings saved"], ["تم حفظ الإعدادات لكن تعذر الاتصال بالسحابة", "Settings saved but the cloud is unreachable"], ["تم إلغاء الربط السحابي", "Cloud link removed"], ["تم تنزيل النسخة الاحتياطية", "Backup downloaded"], ["تمت استعادة النسخة الاحتياطية بنجاح", "Backup restored successfully"], ["ملف النسخة الاحتياطية غير صالح", "Invalid backup file"], ["تم تغيير بيانات الدخول بنجاح", "Login details changed successfully"], ["تحذير: مساحة التخزين على الجهاز ممتلئة، اعتمد على المزامنة السحابية ونزّل نسخة احتياطية", "Warning: device storage is full. Rely on cloud sync and download a backup"], ["متصل بالسحابة", "Cloud connected"], ["جاري المزامنة", "Syncing"], ["تعذرت المزامنة — سيُعاد تلقائياً", "Sync failed — will retry automatically"], ["لم يتم العثور على حساب بهذا الرقم، أو كلمة المرور غير صحيحة", "No account found with this number, or the password is incorrect"], ["لم يتم العثور على حساب بهذا الرقم", "No account found with this number"], ["كلمة المرور غير صحيحة", "Incorrect password"], ["كلمة المرور الحالية غير صحيحة", "Current password is incorrect"], ["كلمة المرور الجديدة لازم تكون 4 حروف أو أرقام على الأقل", "New password must be at least 4 characters"], ["تأكيد كلمة المرور غير مطابق", "Password confirmation does not match"], ["رقم التسجيل مسجل بالفعل على هذا الجهاز", "This registration number already exists on this device"], ["رقم التسجيل موجود بالفعل في السحابة، اختر تسجيل الدخول", "This registration number already exists in the cloud, choose Sign in"], ["الرقم ده مستخدم بالفعل على الجهاز", "This number is already used on this device"], ["الرقم ده مستخدم بالفعل في السحابة", "This number is already used in the cloud"], ["الرقم ده محجوز للحساب التجريبي", "This number is reserved for the demo account"], ["الحساب التجريبي مينفعش يتغير", "The demo account cannot be changed"], ["محاولات كثيرة، حاول بعد قليل", "Too many attempts, try again shortly"], ["مفيش تغيير تحفظيه", "No changes to save"], ["الملف فارغ أو لا يحتوي على صفوف بيانات", "The file is empty or has no data rows"], ["تم استيراد", "Imported"], ["تم تصدير ملف Excel (CSV)", "Excel (CSV) file exported"], ["تم تصدير ملف", "File exported"], ["تم تنزيل ملف", "File downloaded"], ["تعذر قراءة ملف", "Could not read file"], ["تعذر تحميل أداة", "Could not load tool"], ["جاري تحميل مكتبة", "Loading library"], ["جاري التجهيز", "Preparing"], ["معرف الجهة", "Entity ID"], ["سجل من", "Record from"], ["تنزيل نسخة احتياطية كاملة", "Download full backup"], ["استعادة من ملف", "Restore from file"], ["يمكنك تنزيل نسخة احتياطية كاملة لجميع الشيتات وبيانات الشركة كملف", "You can download a full backup of all sheets and company data as a file"], ["أو استعادتها على أي جهاز آخر", "or restore it on any other device"], ["ثم", "then"], ["جديد", "New"], ["سائق", "Driver"], ["محاسب", "Accountant"], ["مخزن 1", "Warehouse 1"], ["مصروف شهري", "Monthly expense"], ["إيجار المخزن", "Warehouse rent"], ["الصافي = (أيام الحضور × اليومية) + المكافآت - السلف", "Net = (attendance days × daily wage) + bonuses − advances"], ["معادلة حركة المخزون التلقائية (الوزن بالطن/كجم، نوع الشكارة، وعدد الشكاير)", "Automatic inventory movement formula (weight in tons/kg, bag type, bag count)"], ["الباقي = العدد الفعلي + الجديد - خرج", "Balance = actual count + new − out"], ["مبيعات حاويات (شحن دولي بالطن)", "Container sales (international, in tons)"], ["مبيعات حاويات (شحن دولي)", "Container sales (international)"], ["مبيعات بالشكارة", "Bag sales"], ["حاويات (شحن دولي)", "Containers (international)"], ["شحن دولي", "International shipping"], ["اضغط على", "Click"], ["للبدء", "to get started"], ["اختياري", "optional"], ["يمكنك إضافته الآن أو لاحقاً", "you can add it now or later"], ["لماذا نربط بـ", "Why link with"], ["بحساب الجيميل؟", "a Gmail account?"], ["ادخل على", "Go to"], ["بحساب Gmail الخاص بك وأنشئ مشروعاً جديداً", "with your own Gmail account and create a new project"], ["من القائمة اختر", "From the menu choose"], ["من إعدادات المشروع", "From Project Settings"], ["انسخ", "copy"], ["وضعهما هنا", "and paste them here"], ["ابدأ بـ", "start with"], ["و", "and"], ["مثال", "e.g."], ["رقم الحساب", "Account no."], ["حساب", "Account"], ["حفظ كملف PDF", "Save as PDF"], ["حركة", "entries"], ["متبقي", "remaining"], ["تصفية عهدة", "Settle custody of"], ["أيام", "days"], ["صفر", "zero"], ["توريد", "Supply"], ["فاتورة رقم", "Invoice no."], ["ميناء الإسكندرية", "Alexandria Port"], ["سكر", "Sugar"], ["بالشكارة", "by bag"], ["بالطن", "in tons"], ["كجم", "kg"], ["وعدد الشكاير", "and bag count"], ["شكاير", "bags"], ["8. شركات الشحن", "8. Shipping companies"], ["شركات الشحن المسجلة", "Registered shipping companies"], ["شركات الشحن", "Shipping companies"], ["مستحقات شركات الشحن", "Shipping companies dues"], ["المدفوع لشركات الشحن", "Paid to shipping companies"], ["كل شركات الشحن", "All shipping companies"], ["شركة الشحن", "Shipping company"], ["تسجيل شركة شحن جديدة", "Register new shipping company"], ["تعديل بيانات شركة الشحن", "Edit shipping company details"], ["حذف شركة الشحن", "Delete shipping company"], ["حذف ملف شركة الشحن", "Delete shipping company"], ["اسم شركة الشحن", "Shipping company name"], ["مثال: شركة النيل للشحن", "e.g. Nile Shipping Co."], ["إضافة حركة شحن", "Add shipping entry"], ["كشف حساب شركة شحن", "Shipping company account statement"], ["تم دفع (بتاريخ الدفع)", "Paid (by payment date)"], ["تم دفع (اختياري)", "Paid (optional)"], ["تم دفع", "Paid"], ["تاريخ الدفع", "Payment date"], ["جهة الجنيه المصري (EGP)", "Egyptian pound side (EGP)"], ["جهة الدولار ($)", "US dollar side ($)"], ["اضغط على جهة لعرض حركاتها فقط", "Click a side to show only its entries"], ["عرض الجهتين", "Show both sides"], ["ملخص الحساب", "Account summary"], ["لا توجد حركات", "No entries"]];
     let LANG = storage.get('daftar_lang', 'ar') === 'en' ? 'en' : 'ar';
     const AR_RX = /[\u0600-\u06FF]/;
     const I18N_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
