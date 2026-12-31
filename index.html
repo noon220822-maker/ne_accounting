@@ -1645,6 +1645,19 @@
           out.companies[cid] = mergedB;
         });
         out.activeCompany = metaRemote && R.activeCompany ? R.activeCompany : (L.activeCompany || 'wadi');
+        // دمج أي بيانات سحابية مسطحة (من النسخة القديمة) داخل وادى الريان حتى لا تضيع بيانات العملاء والموردين أبداً
+        if (out.companies.wadi && rd) {
+          ['clients', 'suppliers', 'clientProfiles', 'supplierProfiles', 'warehouse', 'sales', 'expenses', 'custody', 'workers', 'shipping'].forEach(k => {
+            if (!Array.isArray(rd[k]) || !rd[k].length) return;
+            const wm = new Map((out.companies.wadi[k] || []).filter(r => r && r.id).map(r => [r.id, r]));
+            rd[k].forEach(rr => {
+              if (!rr || !rr.id) return;
+              const existing = wm.get(rr.id);
+              if (!existing || (rr._u || 0) > (existing._u || 0)) wm.set(rr.id, rr);
+            });
+            out.companies.wadi[k] = [...wm.values()];
+          });
+        }
       }
       const pwRemote = (rs.pwU || 0) > (ls.pwU || 0) && R.passwordHash;
       if (pwRemote) out.passwordHash = R.passwordHash;
@@ -3196,8 +3209,8 @@
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             ${card('warehouse', 'دفتر المخازن والشحنات', 'جرد الأصناف + شحنات الشراء والبيع تترحل تلقائياً لحساب المورد/العميل', formatNum(whBal) + ' رصيد', (d.warehouse||[]).length + ' صنف', 'sky')}
-            ${card('suppliers', 'الموردين', getActiveCompany()==='rowad' ? 'الشيت الأصفر (EGP): التاريخ، النوع، سعر الطن، عدد الشكاير، السعر، إجمالي السعر، المدفوع، الباقي، ملاحظات' : 'فواتير الشراء، الشحنات المرحّلة من الدفتر، والمدفوعات بالتاريخ', getActiveCompany()==='rowad' ? (formatNum((d.excelSuppliers||[]).reduce((a,r)=>a+((Number(r.bags)||0)*(Number(r.tonPrice)||0)*((Number(r.bagWeightKg)||40)/1000)-(Number(r.paid)||0)),0)) + ' EGP') : val(bs.paySup), getActiveCompany()==='rowad' ? ((d.excelSupplierNames||[]).length + ' مورد') : ((d.supplierProfiles||[]).length + ' مورد'), 'amber')}
-            ${card('clients', 'العملاء', getActiveCompany()==='rowad' ? 'الشيت الأزرق ($): التاريخ، النوع، الكمية، السعر، إجمالي السعر، المدفوع، الباقي، ملاحظات' : 'حسابات العملاء، المبيعات والحاويات، والشحنات المرحّلة تلقائياً', getActiveCompany()==='rowad' ? ('$' + formatNum((d.excelClients||[]).reduce((a,r)=>a+((Number(r.qty)||0)*(Number(r.price)||0)-(Number(r.paid)||0)),0))) : val(bs.recv), getActiveCompany()==='rowad' ? ((d.excelClientNames||[]).length + ' عميل') : ((d.clientProfiles||[]).length + ' عميل'), 'emerald')}
+            ${card('suppliers', 'الموردين', 'الشيت الأصفر (EGP): التاريخ، النوع، سعر الطن، عدد الشكاير، السعر، إجمالي السعر، المدفوع، الباقي، ملاحظات', formatNum((d.excelSuppliers||[]).reduce((a,r)=>a+((Number(r.bags)||0)*(Number(r.tonPrice)||0)*((Number(r.bagWeightKg)||40)/1000)-(Number(r.paid)||0)),0) + (getActiveCompany()==='wadi' ? (d.suppliers||[]).filter(r=>!(d.excelSuppliers||[]).some(es=>es.cloudRefId===r.id)).reduce((a,r)=>a+((Number(r.amountDue)||0)-sumPayments(r)),0) : 0)) + ' EGP', (new Set([...(d.excelSupplierNames||[]), ...(getActiveCompany()==='wadi' ? (d.supplierProfiles||[]).map(p=>p.name) : [])]).size) + ' مورد', 'amber')}
+            ${card('clients', 'العملاء', 'الشيت الأزرق ($): التاريخ، النوع، الكمية، السعر، إجمالي السعر، المدفوع، الباقي، ملاحظات', '$' + formatNum((d.excelClients||[]).reduce((a,r)=>a+((Number(r.qty)||0)*(Number(r.price)||0)-(Number(r.paid)||0)),0) + (getActiveCompany()==='wadi' ? (d.clients||[]).filter(r=>!(d.excelClients||[]).some(ec=>ec.cloudRefId===r.id)).reduce((a,r)=>a+((Number(r.amountDue)||0)-sumPayments(r)),0) : 0)), (new Set([...(d.excelClientNames||[]), ...(getActiveCompany()==='wadi' ? (d.clientProfiles||[]).map(p=>p.name) : [])]).size) + ' عميل', 'emerald')}
             ${card('sales', 'المبيعات والحاويات', 'بيع بالشكارة وشحن حاويات دولي مربوط تلقائياً بالعملاء', formatNum(salesTotal) + ' EGP', (d.sales||[]).length + ' عملية', 'teal')}
             ${card('expenses', 'المصروفات والتصنيفات', 'قائمة تصنيفات (عمومية، صيانة، مرتبات...) تُقرأ تلقائياً في الأرباح والخسائر', formatNum(expTotal) + ' EGP', (d.expenses||[]).length + ' مصروف', 'rose')}
             ${card('custody', 'العهدة', 'استلام عهد الموظفين وتصفيتها بالتاريخ وحساب العجز والزيادة', formatNum(custRem) + ' متبقي', (d.custody||[]).length + ' حركة', 'navy')}
@@ -3736,9 +3749,96 @@
       showToast('تم تصدير ملف CSV بنجاح ✓', 'success');
     };
 
-    function renderExcelSheetsView() {
+    function hydrateWadiExcelFromCloud() {
+      if (!state.currentUser || !state.currentUser.data) return;
+      if (getActiveCompany() !== 'wadi') return;
       ensureSheetArrays();
       const d = state.currentUser.data;
+      const cpMap = new Map((d.clientProfiles || []).map(p => [p.id, p.name]));
+      const spMap = new Map((d.supplierProfiles || []).map(p => [p.id, p.name]));
+
+      // تأكد إن كل أسماء العملاء والموردين المسحوبة من السحابة تظهر كتبويبات فوراً
+      (d.clientProfiles || []).forEach(p => {
+        if (p && p.name && !d.excelClientNames.includes(p.name)) d.excelClientNames.push(p.name);
+      });
+      (d.supplierProfiles || []).forEach(p => {
+        if (p && p.name && !d.excelSupplierNames.includes(p.name)) d.excelSupplierNames.push(p.name);
+      });
+
+      // مزامنة كل حركات العملاء المسحوبة من السحابة -> الشيت الأزرق بدون تكرار
+      const existingCloudClients = new Set((d.excelClients || []).map(r => r.cloudRefId).filter(Boolean));
+      (d.clients || []).forEach((r, idx) => {
+        if (!r || !r.id || existingCloudClients.has(r.id)) return;
+        const name = cpMap.get(r.entityId) || r.clientName || 'عميل سحابي';
+        if (!d.excelClientNames.includes(name)) d.excelClientNames.push(name);
+        const qty = Number(r.weight) || 1;
+        const due = Number(r.amountDue) || Number(r.amount) || 0;
+        const price = Number(r.unitWeightPrice) || (qty > 0 ? Number((due / qty).toFixed(2)) : due);
+        const paid = typeof sumPayments === 'function' ? sumPayments(r) : ((Number(r.advancePayment) || 0) + (Number(r.receivedAmount) || 0));
+        d.excelClients.push({
+          id: 'exc_cl_' + r.id,
+          cloudRefId: r.id,
+          serial: d.excelClients.length + 1,
+          clientName: name,
+          date: r.date || todayISO(),
+          item: r.item || r.desc || 'فحم',
+          qty, price,
+          total: Number((due || (qty * price)).toFixed(2)),
+          paid: Number(paid.toFixed(2)),
+          notes: r.notes || r.desc || '',
+          currency: '$',
+          posted: true
+        });
+        existingCloudClients.add(r.id);
+      });
+
+      // مزامنة كل حركات الموردين المسحوبة من السحابة -> الشيت الأصفر بدون تكرار
+      const existingCloudSuppliers = new Set((d.excelSuppliers || []).map(r => r.cloudRefId).filter(Boolean));
+      (d.suppliers || []).forEach((r, idx) => {
+        if (!r || !r.id || existingCloudSuppliers.has(r.id)) return;
+        const name = spMap.get(r.entityId) || r.supplierName || 'مورد سحابي';
+        if (!d.excelSupplierNames.includes(name)) d.excelSupplierNames.push(name);
+        const due = Number(r.amountDue) || Number(r.amount) || 0;
+        const weight = Number(r.weight) || 0;
+        const bagKg = 40;
+        const bags = weight > 0 ? (r.weightUnit === 'كيلوجرام' ? Math.round(weight / bagKg) : Math.round((weight * 1000) / bagKg)) : 1;
+        const tonPrice = Number(r.unitWeightPrice) || (weight > 0 ? Number((due / (r.weightUnit === 'كيلوجرام' ? weight / 1000 : weight)).toFixed(2)) : due);
+        const pricePerBag = bags > 0 ? Number((due / bags).toFixed(2)) : Number((tonPrice * (bagKg / 1000)).toFixed(2));
+        const paid = typeof sumPayments === 'function' ? sumPayments(r) : ((Number(r.advancePayment) || 0) + (Number(r.receivedAmount) || 0));
+        d.excelSuppliers.push({
+          id: 'exs_sp_' + r.id,
+          cloudRefId: r.id,
+          serial: d.excelSuppliers.length + 1,
+          supplierName: name,
+          date: r.date || todayISO(),
+          item: r.item || r.desc || 'فحم',
+          tonPrice,
+          bags: bags || 1,
+          bagWeightKg: bagKg,
+          price: pricePerBag,
+          total: Number(due.toFixed(2)),
+          paid: Number(paid.toFixed(2)),
+          notes: r.notes || r.desc || '',
+          currency: 'EGP',
+          posted: true
+        });
+        existingCloudSuppliers.add(r.id);
+      });
+    }
+
+    function renderExcelSheetsView() {
+      ensureSheetArrays();
+      if (getActiveCompany() === 'wadi') {
+        hydrateWadiExcelFromCloud();
+      }
+      const d = state.currentUser.data;
+      // لو الاسم المختار مش موجود في الشركة الحالية، اعرض الكل تلقائياً علشان البيانات تظهر فوراً
+      if (window.sheetState.selectedClient !== '__all__' && !d.excelClients.some(r => r.clientName === window.sheetState.selectedClient)) {
+        window.sheetState.selectedClient = '__all__';
+      }
+      if (window.sheetState.selectedSupplier !== '__all__' && !d.excelSuppliers.some(r => r.supplierName === window.sheetState.selectedSupplier)) {
+        window.sheetState.selectedSupplier = '__all__';
+      }
       const box = document.getElementById('sheets-view');
       if (!box) return;
       const sub = window.sheetState.subTab;
@@ -3799,7 +3899,7 @@
               </div>
             </td>
           </tr>`;
-        }).join('') : `<tr><td colspan="10" class="py-8 text-center text-sm text-slate-500 bg-blue-50/40">لا توجد صفوف مسجلة لهذا العميل بعد — أضف أول صف من النموذج بالأسفل</td></tr>`;
+        }).join('') : `<tr><td colspan="10" class="py-8 text-center text-sm text-slate-500 bg-blue-50/40">لا توجد صفوف مسجلة لهذا العميل بعد — أضف أول صف من النموذج بالأسفل (أو اضغط مزامنة السحابة ↻ بالأعلى لجلب بياناتك)</td></tr>`;
 
         box.innerHTML = tabsHtml + `
           <div class="rounded-2xl border-2 border-blue-400 overflow-hidden shadow-sm bg-white">
@@ -3929,7 +4029,7 @@
               </div>
             </td>
           </tr>`;
-        }).join('') : `<tr><td colspan="11" class="py-8 text-center text-sm text-slate-500">لا توجد صفوف مسجلة لهذا المورد بعد — أضف أول صف من النموذج بالأسفل</td></tr>`;
+        }).join('') : `<tr><td colspan="11" class="py-8 text-center text-sm text-slate-500">لا توجد صفوف مسجلة لهذا المورد بعد — أضف أول صف من النموذج بالأسفل (أو اضغط مزامنة السحابة ↻ بالأعلى لجلب بياناتك)</td></tr>`;
 
         box.innerHTML = tabsHtml + `
           <div class="rounded-2xl border-2 border-amber-400 overflow-hidden shadow-sm bg-white">
@@ -4771,8 +4871,7 @@
       if (state.activeTab === 'sheets') {
         state.activeTab = 'home';
       }
-      const isRowadExcelTab = getActiveCompany() === 'rowad' && (state.activeTab === 'clients' || state.activeTab === 'suppliers');
-      const isSheets = isRowadExcelTab;
+      const isSheets = (state.activeTab === 'clients' || state.activeTab === 'suppliers');
       const isCoalBook = state.activeTab === 'coalBook';
       document.body.classList.toggle('tab-home', isHome);
       document.body.classList.toggle('tab-fin', isFin);
