@@ -1203,7 +1203,7 @@
     function ensureCompanyBucketSchema(bucket, opts) {
       const options = opts || {};
       const hadCsvMerged = !!(bucket && bucket.csvExpMerged2026);
-      const hadExcelSeeded = !!(bucket && bucket.excelSheetsSeeded2026);
+      const hadExcelSeeded = !!(bucket && bucket.excelSeededRowad2026);
       const def = createEmptyData();
       const b = { ...def, ...(bucket || {}) };
       if (!Array.isArray(b.charcoalTypes)) b.charcoalTypes = def.charcoalTypes;
@@ -1241,9 +1241,9 @@
         SEED_EXCEL_CLIENTS_2025.forEach(r => { if (!cIds.has(r.id)) b.excelClients.push({ ...r }); });
         const sIds = new Set(b.excelSuppliers.map(r => r.id));
         SEED_EXCEL_SUPPLIERS_2025.forEach(r => { if (!sIds.has(r.id)) b.excelSuppliers.push({ ...r }); });
-        b.excelSheetsSeeded2026 = true;
-      } else if (!options.seedExcel && !b.excelSheetsSeeded2026) {
-        b.excelSheetsSeeded2026 = true;
+        b.excelSeededRowad2026 = true;
+      } else if (!options.seedExcel && !b.excelSeededRowad2026) {
+        b.excelSeededRowad2026 = true;
       }
       b.excelClients.forEach(r => { if (r.clientName && !b.excelClientNames.includes(r.clientName)) b.excelClientNames.push(r.clientName); });
       b.excelSuppliers.forEach(r => { if (r.supplierName && !b.excelSupplierNames.includes(r.supplierName)) b.excelSupplierNames.push(r.supplierName); });
@@ -1312,19 +1312,19 @@
         const legacyRowadExp = Array.isArray(oldData.rayyanExpenses) ? oldData.rayyanExpenses.map(x => ({ ...x })) : [];
         const legacyRowadCats = Array.isArray(oldData.rayyanExpenseCategories) && oldData.rayyanExpenseCategories.length
           ? oldData.rayyanExpenseCategories.slice() : DEFAULT_EXPENSE_CATEGORIES.slice();
-        const wadiBucket = ensureCompanyBucketSchema(oldData, { seedCsv: true, seedExcel: true });
+        const wadiBucket = ensureCompanyBucketSchema(oldData, { seedCsv: true, seedExcel: false });
         wadiBucket.companyInfo = Object.assign({}, wadiBucket.companyInfo || {}, { name: (wadiBucket.companyInfo && wadiBucket.companyInfo.name) || 'شركة وادى الريان' });
         const rowadBucket = ensureCompanyBucketSchema({
           expenses: legacyRowadExp,
           expenseCategories: legacyRowadCats,
           companyInfo: { name: 'شركة الرواد', phone: '', address: '', currency: 'EGP' },
           csvExpMerged2026: true,
-          excelSheetsSeeded2026: true
-        }, { seedCsv: false, seedExcel: false });
+          excelSeededRowad2026: false
+        }, { seedCsv: false, seedExcel: true });
         user.companies = { wadi: wadiBucket, rowad: rowadBucket };
       } else {
-        user.companies.wadi = ensureCompanyBucketSchema(user.companies.wadi || user.data, { seedCsv: true, seedExcel: true });
-        user.companies.rowad = ensureCompanyBucketSchema(user.companies.rowad || {}, { seedCsv: false, seedExcel: false });
+        user.companies.wadi = ensureCompanyBucketSchema(user.companies.wadi || user.data, { seedCsv: true, seedExcel: false });
+        user.companies.rowad = ensureCompanyBucketSchema(user.companies.rowad || {}, { seedCsv: false, seedExcel: true });
         if (!user.companies.rowad.companyInfo || !user.companies.rowad.companyInfo.name) {
           user.companies.rowad.companyInfo = Object.assign({}, user.companies.rowad.companyInfo || {}, { name: 'شركة الرواد' });
         }
@@ -2814,7 +2814,7 @@
           companyInfo: { name: target === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان', phone: '', address: '', currency: 'EGP' },
           csvExpMerged2026: target === 'rowad',
           excelSheetsSeeded2026: target === 'rowad'
-        }, { seedCsv: target === 'wadi', seedExcel: target === 'wadi' });
+        }, { seedCsv: target === 'wadi', seedExcel: target === 'rowad' });
       }
       state.currentUser.activeCompany = target;
       state.currentUser.data = state.currentUser.companies[target];
@@ -3196,18 +3196,17 @@
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             ${card('warehouse', 'دفتر المخازن والشحنات', 'جرد الأصناف + شحنات الشراء والبيع تترحل تلقائياً لحساب المورد/العميل', formatNum(whBal) + ' رصيد', (d.warehouse||[]).length + ' صنف', 'sky')}
-            ${card('suppliers', 'الموردين', 'فواتير الشراء، الشحنات المرحّلة من الدفتر، والمدفوعات بالتاريخ', val(bs.paySup), (d.supplierProfiles||[]).length + ' مورد', 'amber')}
-            ${card('clients', 'العملاء', 'حسابات العملاء، المبيعات والحاويات، والشحنات المرحّلة تلقائياً', val(bs.recv), (d.clientProfiles||[]).length + ' عميل', 'emerald')}
+            ${card('suppliers', 'الموردين', getActiveCompany()==='rowad' ? 'الشيت الأصفر (EGP): التاريخ، النوع، سعر الطن، عدد الشكاير، السعر، إجمالي السعر، المدفوع، الباقي، ملاحظات' : 'فواتير الشراء، الشحنات المرحّلة من الدفتر، والمدفوعات بالتاريخ', getActiveCompany()==='rowad' ? (formatNum((d.excelSuppliers||[]).reduce((a,r)=>a+((Number(r.bags)||0)*(Number(r.tonPrice)||0)*((Number(r.bagWeightKg)||40)/1000)-(Number(r.paid)||0)),0)) + ' EGP') : val(bs.paySup), getActiveCompany()==='rowad' ? ((d.excelSupplierNames||[]).length + ' مورد') : ((d.supplierProfiles||[]).length + ' مورد'), 'amber')}
+            ${card('clients', 'العملاء', getActiveCompany()==='rowad' ? 'الشيت الأزرق ($): التاريخ، النوع، الكمية، السعر، إجمالي السعر، المدفوع، الباقي، ملاحظات' : 'حسابات العملاء، المبيعات والحاويات، والشحنات المرحّلة تلقائياً', getActiveCompany()==='rowad' ? ('$' + formatNum((d.excelClients||[]).reduce((a,r)=>a+((Number(r.qty)||0)*(Number(r.price)||0)-(Number(r.paid)||0)),0))) : val(bs.recv), getActiveCompany()==='rowad' ? ((d.excelClientNames||[]).length + ' عميل') : ((d.clientProfiles||[]).length + ' عميل'), 'emerald')}
             ${card('sales', 'المبيعات والحاويات', 'بيع بالشكارة وشحن حاويات دولي مربوط تلقائياً بالعملاء', formatNum(salesTotal) + ' EGP', (d.sales||[]).length + ' عملية', 'teal')}
             ${card('expenses', 'المصروفات والتصنيفات', 'قائمة تصنيفات (عمومية، صيانة، مرتبات...) تُقرأ تلقائياً في الأرباح والخسائر', formatNum(expTotal) + ' EGP', (d.expenses||[]).length + ' مصروف', 'rose')}
             ${card('custody', 'العهدة', 'استلام عهد الموظفين وتصفيتها بالتاريخ وحساب العجز والزيادة', formatNum(custRem) + ' متبقي', (d.custody||[]).length + ' حركة', 'navy')}
             ${card('workers', 'العمال والأجور', 'مربعات حضور أسبوعية (1 / 1.5 / 0) والسلف والمكافآت والصافي', formatNum(wNet) + ' EGP', (d.workers||[]).length + ' عامل', 'indigo')}
             ${card('shipping', 'شركات الشحن', 'مستحقات شركات الشحن والتخليص منفصلة بالجنيه والدولار', val(bs.payShip), (d.shippingProfiles||[]).length + ' شركة', 'violet')}
           </div>
-          <div class="mt-3 grid grid-cols-1 ${getActiveCompany()==='wadi' ? 'lg:grid-cols-2' : ''} gap-3.5">
-            ${card('sheets', 'شيت حساب العملاء والموردين (حاسبة تلقائية + ترحيل)', 'الشيت الأزرق للعملاء ($) والشيت الأصفر للموردين (EGP — سعر الطن × 0.04) مربوط تلقائياً بالمخازن والمبيعات والعملاء والموردين', ((d.excelClients||[]).length + ' عميل / ' + (d.excelSuppliers||[]).length + ' مورد'), 'جديد • ترحيل تلقائي', 'amber')}
-            ${getActiveCompany()==='wadi' ? card('coalBook', 'دفتر الفحم — صافي ربح الشحنة (خاص بوادى الريان)', 'حساب شرا وفرز الفحم (فحم، سن، ضرس، تراب، حجر، هالك)، بيع بالطن أو الشكاير، مصاريف كل شحنة، صافي الربح والفلوس المتأخرة', ((d.coalShips||[]).length + ' شحنة / ' + (d.coalSales||[]).length + ' بيعة'), 'خاص بوادى الريان', 'rose') : ''}
-          </div>
+          ${getActiveCompany()==='wadi' ? `<div class="mt-3">
+            ${card('coalBook', 'دفتر الفحم — صافي ربح الشحنة (خاص بوادى الريان)', 'حساب شرا وفرز الفحم (فحم، سن، ضرس، تراب، حجر، هالك)، بيع بالطن أو الشكاير، مصاريف كل شحنة، صافي الربح والفلوس المتأخرة', ((d.coalShips||[]).length + ' شحنة / ' + (d.coalSales||[]).length + ' بيعة'), 'خاص بوادى الريان', 'rose')}
+          </div>` : ''}
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -3233,7 +3232,6 @@
             <button type="button" onclick="openModule('expenses'); setTimeout(()=>openRowModal(null), 60);" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition">+ مصروف سريع</button>
             <button type="button" onclick="openModule('warehouse'); setTimeout(()=>openRowModal(null), 60);" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold transition">+ شحنة شراء / بيع</button>
             <button type="button" onclick="openModule('journal'); setTimeout(()=>openJournalModal(), 60);" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold transition">+ قيد يومية يدوي</button>
-            <button type="button" onclick="openModule('sheets')" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition">📊 شيت العملاء والموردين</button>
             ${getActiveCompany()==='wadi' ? `<button type="button" onclick="openModule('coalBook')" class="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-900 border border-orange-300 text-xs font-bold transition">🔥 دفتر الفحم (صافي الربح)</button>` : ''}
           </div>
         </div>
@@ -3746,7 +3744,8 @@
       const sub = window.sheetState.subTab;
       const compName = getActiveCompany() === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان';
 
-      const tabsHtml = `
+      const cleanOnly = !!window.sheetState.standaloneMode;
+      const tabsHtml = cleanOnly ? '' : `
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="setSheetSubTab('clients')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='clients' ? 'bg-blue-800 text-white border-blue-800 shadow-sm' : 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'}">
@@ -3792,7 +3791,7 @@
             <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-blue-300">${esc(r.notes || '')}</td>
             <td class="px-2 py-2.5 text-center whitespace-nowrap">
               <div class="inline-flex items-center gap-1">
-                <button type="button" onclick="postExcelClientRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-blue-800 text-white hover:bg-blue-900'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>
+                ${cleanOnly ? '' : `<button type="button" onclick="postExcelClientRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-blue-800 text-white hover:bg-blue-900'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>`}
                 <button type="button" onclick="editSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-blue-300 text-blue-900 text-[10px] font-bold">تعديل</button>
                 ${isDel
                   ? `<button type="button" onclick="confirmDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
@@ -3810,7 +3809,7 @@
                 <p class="text-[11px] font-bold text-slate-800/80">الشيت الأزرق (بيانات العملاء — الدولار $) • إجمالي السعر = الكمية × السعر</p>
               </div>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="postAllExcelClients()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والمبيعات والعملاء</button>
+                ${cleanOnly ? '' : `<button type="button" onclick="postAllExcelClients()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والمبيعات والعملاء</button>`}
                 <button type="button" onclick="exportSheetCSV('clients')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold">تصدير CSV</button>
               </div>
             </div>
@@ -3836,7 +3835,7 @@
                     <th class="px-2 py-2.5 border-l border-blue-700">المدفوع</th>
                     <th class="px-2 py-2.5 border-l border-blue-700">الباقي</th>
                     <th class="px-2 py-2.5 border-l border-blue-700">ملاحظات</th>
-                    <th class="px-2 py-2.5">الترحيل / إجراءات</th>
+                    <th class="px-2 py-2.5">${cleanOnly ? 'إجراءات' : 'الترحيل / إجراءات'}</th>
                   </tr>
                 </thead>
                 <tbody>${bodyRows}</tbody>
@@ -3848,7 +3847,7 @@
                     <td class="px-2 py-2.5 text-center border-l border-blue-300" dir="ltr">$${formatNum(sumTotal)}</td>
                     <td class="px-2 py-2.5 text-center text-emerald-800 border-l border-blue-300" dir="ltr">$${formatNum(sumPaid)}</td>
                     <td class="px-2 py-2.5 text-center ${sumRem>0?'text-rose-700':'text-emerald-700'} border-l border-blue-300" dir="ltr">$${formatNum(sumRem)}</td>
-                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">الترحيل يحدّث: المخازن (خرج) + المبيعات + العملاء</td>
+                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">${cleanOnly ? '' : 'الترحيل يحدّث: المخازن (خرج) + المبيعات + العملاء'}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -3873,8 +3872,8 @@
               </div>
               <datalist id="sheet-clients-list">${d.excelClientNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input id="sc-autopost" type="checkbox" checked class="w-4 h-4 accent-emerald-600">
+                <label class="${cleanOnly ? 'hidden' : 'inline-flex'} items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input id="sc-autopost" type="checkbox" ${cleanOnly ? '' : 'checked'} class="w-4 h-4 accent-emerald-600">
                   <span>ترحيل تلقائي عند الحفظ للمخازن (خرج) والمبيعات وحساب العميل</span>
                 </label>
                 <div class="flex items-center gap-2">
@@ -3922,7 +3921,7 @@
             <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-300">${esc(r.notes || '')}</td>
             <td class="px-2 py-2.5 text-center whitespace-nowrap">
               <div class="inline-flex items-center gap-1">
-                <button type="button" onclick="postExcelSupplierRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-green-700 text-white hover:bg-green-800'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>
+                ${cleanOnly ? '' : `<button type="button" onclick="postExcelSupplierRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-green-700 text-white hover:bg-green-800'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>`}
                 <button type="button" onclick="editSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
                 ${isDel
                   ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
@@ -3940,7 +3939,7 @@
                 <p class="text-[11px] font-bold text-slate-800/80">الشيت الأصفر (بيانات الموردين — الجنيه EGP) • السعر = سعر الطن × (وزن الشكارة / 1000) • افتراضي 40 كجم (× 0.04)</p>
               </div>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="postAllExcelSuppliers()" class="px-3 py-1.5 rounded-lg bg-green-800 hover:bg-green-900 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والموردين</button>
+                ${cleanOnly ? '' : `<button type="button" onclick="postAllExcelSuppliers()" class="px-3 py-1.5 rounded-lg bg-green-800 hover:bg-green-900 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والموردين</button>`}
                 <button type="button" onclick="exportSheetCSV('suppliers')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold">تصدير CSV</button>
               </div>
             </div>
@@ -3967,7 +3966,7 @@
                     <th class="px-2 py-2.5 border-l border-green-800">المدفوع</th>
                     <th class="px-2 py-2.5 border-l border-green-800">الباقي</th>
                     <th class="px-2 py-2.5 border-l border-green-800">ملاحظات</th>
-                    <th class="px-2 py-2.5">الترحيل / إجراءات</th>
+                    <th class="px-2 py-2.5">${cleanOnly ? 'إجراءات' : 'الترحيل / إجراءات'}</th>
                   </tr>
                 </thead>
                 <tbody>${bodyRows}</tbody>
@@ -3979,7 +3978,7 @@
                     <td class="px-2 py-2.5 text-center border-l border-slate-300" dir="ltr">${formatNum(sumTotal)} EGP</td>
                     <td class="px-2 py-2.5 text-center text-emerald-800 border-l border-slate-300" dir="ltr">${formatNum(sumPaid)} EGP</td>
                     <td class="px-2 py-2.5 text-center ${sumRem>0?'text-rose-700':'text-emerald-700'} border-l border-slate-300" dir="ltr">${formatNum(sumRem)} EGP</td>
-                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">الترحيل يحدّث: المخازن (وارد) + الموردين</td>
+                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">${cleanOnly ? '' : 'الترحيل يحدّث: المخازن (وارد) + الموردين'}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -4006,8 +4005,8 @@
               </div>
               <datalist id="sheet-suppliers-list">${d.excelSupplierNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input id="ss-autopost" type="checkbox" checked class="w-4 h-4 accent-green-700">
+                <label class="${cleanOnly ? 'hidden' : 'inline-flex'} items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input id="ss-autopost" type="checkbox" ${cleanOnly ? '' : 'checked'} class="w-4 h-4 accent-green-700">
                   <span>ترحيل تلقائي عند الحفظ للمخازن (وارد) وحساب المورد</span>
                 </label>
                 <div class="flex items-center gap-2">
@@ -4769,7 +4768,11 @@
       if (state.activeTab === 'coalBook' && getActiveCompany() !== 'wadi') {
         state.activeTab = 'home';
       }
-      const isSheets = state.activeTab === 'sheets';
+      if (state.activeTab === 'sheets') {
+        state.activeTab = 'home';
+      }
+      const isRowadExcelTab = getActiveCompany() === 'rowad' && (state.activeTab === 'clients' || state.activeTab === 'suppliers');
+      const isSheets = isRowadExcelTab;
       const isCoalBook = state.activeTab === 'coalBook';
       document.body.classList.toggle('tab-home', isHome);
       document.body.classList.toggle('tab-fin', isFin);
@@ -4804,6 +4807,8 @@
         ['workers-legend', 'warehouse-legend', 'charcoal-playlist-box', 'expense-playlist-box', 'sales-filter-bar', 'balance-box', 'entity-bar'].forEach(id => {
           const el = document.getElementById(id); if (el) el.classList.add('hidden');
         });
+        window.sheetState.subTab = state.activeTab === 'suppliers' ? 'suppliers' : 'clients';
+        window.sheetState.standaloneMode = true;
         renderExcelSheetsView();
         refreshIcons();
         return;
