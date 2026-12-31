@@ -64,6 +64,10 @@
     body.tab-home :is(#toolbar-section, #table-card, #kpi-grid, #balance-box, #entity-bar, #charcoal-playlist-box, #expense-playlist-box, #workers-legend, #warehouse-legend, #sales-filter-bar, #fin-view, #journal-view, #back-bar) { display: none !important; }
     body.tab-journal :is(#add-row-btn, #export-csv-btn, #table-card) { display: none !important; }
     body.tab-journal label:has(#import-excel-input), body.tab-journal div:has(> #search-input) { display: none !important; }
+    body.tab-sheets :is(#add-row-btn, #export-csv-btn, #table-card) { display: none !important; }
+    body.tab-sheets label:has(#import-excel-input), body.tab-sheets div:has(> #search-input) { display: none !important; }
+    body.tab-coalbook :is(#add-row-btn, #export-csv-btn, #table-card) { display: none !important; }
+    body.tab-coalbook label:has(#import-excel-input), body.tab-coalbook div:has(> #search-input) { display: none !important; }
     .hub-card { transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease; }
     .hub-card:hover { transform: translateY(-3px); box-shadow: 0 12px 24px -10px rgba(22, 58, 95, 0.22); }
     .hub-card:active { transform: translateY(-1px); }
@@ -386,6 +390,8 @@
 
       <section id="journal-view" class="hidden space-y-4"></section>
       <section id="fin-view" class="hidden space-y-4"></section>
+      <section id="sheets-view" class="hidden space-y-4"></section>
+      <section id="coalbook-view" class="hidden space-y-4"></section>
 
       <!-- Data Table -->
       <section id="table-card" class="bg-white/95 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1176,6 +1182,78 @@
       state.currentUser.data.clients = (state.currentUser.data.clients || []).filter(c => !c.linkedSaleId || containerIds.has(c.linkedSaleId));
     }
 
+    const DEFAULT_EXCEL_CLIENT_NAMES = ['اوميد العراقي', 'ابومصطفى', 'محمد فيصل', 'فؤاد', 'عيسى'];
+    const DEFAULT_EXCEL_SUPPLIER_NAMES = ['كامل الشريف', 'اسلام فوزي', 'مصطفى الأعرج', 'عصام خلاف', 'عمرو جودة', 'لطفي جبر'];
+
+    const SEED_EXCEL_CLIENTS_2025 = [
+      { id: 'exc_omid_1', serial: 1, clientName: 'اوميد العراقي', date: '2025-09-16', item: 'فحم برتقال', qty: 16.990, price: 625, total: 10618.75, paid: 5000, notes: '08-Sep', currency: '$', posted: false }
+    ];
+
+    const SEED_EXCEL_SUPPLIERS_2025 = [
+      { id: 'exs_kamel_4',  serial: 4,  supplierName: 'كامل الشريف', date: '2025-07-23', item: 'فحم برتقال', tonPrice: 11650, bags: 300, bagWeightKg: 40, price: 466, total: 139800, paid: 10000,  notes: '20-Aug', currency: 'EGP', posted: false },
+      { id: 'exs_kamel_5',  serial: 5,  supplierName: 'كامل الشريف', date: '2025-08-21', item: 'فحم برتقال', tonPrice: 11800, bags: 308, bagWeightKg: 40, price: 472, total: 145376, paid: 150000, notes: '26-Aug', currency: 'EGP', posted: false },
+      { id: 'exs_kamel_6',  serial: 6,  supplierName: 'كامل الشريف', date: '2025-08-21', item: 'فحم برتقال', tonPrice: 11800, bags: 318, bagWeightKg: 40, price: 472, total: 150096, paid: 200000, notes: '31-Aug', currency: 'EGP', posted: false },
+      { id: 'exs_kamel_7',  serial: 7,  supplierName: 'كامل الشريف', date: '2025-08-27', item: 'فحم برتقال', tonPrice: 11800, bags: 880, bagWeightKg: 40, price: 472, total: 415360, paid: 200000, notes: '10-Sep', currency: 'EGP', posted: false },
+      { id: 'exs_kamel_8',  serial: 8,  supplierName: 'كامل الشريف', date: '2025-08-27', item: 'فحم خليط',   tonPrice: 9000,  bags: 50,  bagWeightKg: 40, price: 360, total: 18000,  paid: 100000, notes: '11-Sep', currency: 'EGP', posted: false },
+      { id: 'exs_kamel_9',  serial: 9,  supplierName: 'كامل الشريف', date: '2025-09-13', item: 'فحم خليط',   tonPrice: 9000,  bags: 107, bagWeightKg: 40, price: 360, total: 38520,  paid: 15000,  notes: '18-Sep', currency: 'EGP', posted: false },
+      { id: 'exs_kamel_10', serial: 10, supplierName: 'كامل الشريف', date: '2025-09-17', item: 'فحم خليط',   tonPrice: 9000,  bags: 75,  bagWeightKg: 40, price: 360, total: 27000,  paid: 0,      notes: '',       currency: 'EGP', posted: false },
+      { id: 'exs_kamel_11', serial: 11, supplierName: 'كامل الشريف', date: '2025-09-17', item: 'فحم برتقال', tonPrice: 11800, bags: 220, bagWeightKg: 40, price: 472, total: 103840, paid: 0,      notes: '',       currency: 'EGP', posted: false }
+    ];
+
+    function ensureCompanyBucketSchema(bucket, opts) {
+      const options = opts || {};
+      const hadCsvMerged = !!(bucket && bucket.csvExpMerged2026);
+      const hadExcelSeeded = !!(bucket && bucket.excelSheetsSeeded2026);
+      const def = createEmptyData();
+      const b = { ...def, ...(bucket || {}) };
+      if (!Array.isArray(b.charcoalTypes)) b.charcoalTypes = def.charcoalTypes;
+      if (!Array.isArray(b.expenseCategories) || !b.expenseCategories.length) b.expenseCategories = DEFAULT_EXPENSE_CATEGORIES.slice();
+      if (!Array.isArray(b.supplierProfiles)) b.supplierProfiles = [];
+      if (!Array.isArray(b.clientProfiles)) b.clientProfiles = [];
+      if (!Array.isArray(b.sales)) b.sales = [];
+      if (!Array.isArray(b.expenses)) b.expenses = [];
+      if (!Array.isArray(b.manualJournal)) b.manualJournal = [];
+      if (!Array.isArray(b.employeeProfiles)) b.employeeProfiles = [];
+      if (!Array.isArray(b.shipping)) b.shipping = [];
+      if (!Array.isArray(b.shippingProfiles)) b.shippingProfiles = [];
+      if (!Array.isArray(b.excelClients)) b.excelClients = [];
+      if (!Array.isArray(b.excelSuppliers)) b.excelSuppliers = [];
+      if (!Array.isArray(b.coalShips)) b.coalShips = [];
+      if (!Array.isArray(b.coalSales)) b.coalSales = [];
+      if (!Array.isArray(b.coalGen)) b.coalGen = [];
+      if (!Array.isArray(b.excelClientNames) || !b.excelClientNames.length) b.excelClientNames = DEFAULT_EXCEL_CLIENT_NAMES.slice();
+      if (!Array.isArray(b.excelSupplierNames) || !b.excelSupplierNames.length) b.excelSupplierNames = DEFAULT_EXCEL_SUPPLIER_NAMES.slice();
+      if (!b.fin || typeof b.fin !== 'object') b.fin = {};
+      if (!b.companyInfo) b.companyInfo = { ...def.companyInfo };
+      if (options.seedCsv && !hadCsvMerged) {
+        const existingIds = new Set(b.expenses.map(e => e.id));
+        const existingSigs = new Set(b.expenses.map(e => `${e.date}|${Number(e.amount)||0}|${String(e.desc||'').trim()}`));
+        CSV_EXPENSES_2026.forEach(item => {
+          const sig = `${item.date}|${Number(item.amount)||0}|${String(item.desc||'').trim()}`;
+          if (!existingIds.has(item.id) && !existingSigs.has(sig)) b.expenses.push({ ...item });
+        });
+        b.csvExpMerged2026 = true;
+      } else if (!options.seedCsv && !b.csvExpMerged2026) {
+        b.csvExpMerged2026 = true;
+      }
+      if (options.seedExcel && !hadExcelSeeded) {
+        const cIds = new Set(b.excelClients.map(r => r.id));
+        SEED_EXCEL_CLIENTS_2025.forEach(r => { if (!cIds.has(r.id)) b.excelClients.push({ ...r }); });
+        const sIds = new Set(b.excelSuppliers.map(r => r.id));
+        SEED_EXCEL_SUPPLIERS_2025.forEach(r => { if (!sIds.has(r.id)) b.excelSuppliers.push({ ...r }); });
+        b.excelSheetsSeeded2026 = true;
+      } else if (!options.seedExcel && !b.excelSheetsSeeded2026) {
+        b.excelSheetsSeeded2026 = true;
+      }
+      b.excelClients.forEach(r => { if (r.clientName && !b.excelClientNames.includes(r.clientName)) b.excelClientNames.push(r.clientName); });
+      b.excelSuppliers.forEach(r => { if (r.supplierName && !b.excelSupplierNames.includes(r.supplierName)) b.excelSupplierNames.push(r.supplierName); });
+      b.expenses.forEach(ex => {
+        if (!ex.category) ex.category = guessExpenseCategory(ex.desc, ex.notes);
+        if (!b.expenseCategories.includes(ex.category)) b.expenseCategories.push(ex.category);
+      });
+      return b;
+    }
+
     function ensureUserSchema(user) {
       const hadCsvMerged = !!(user.data && user.data.csvExpMerged2026);
       const def = createEmptyData();
@@ -1225,6 +1303,40 @@
         if (!r.currency) { const pr = user.data.shippingProfiles.find(x => x.id === r.entityId); r.currency = (pr && pr.currency === '$') ? '$' : 'EGP'; }
       });
       if (!user.data.companyInfo) user.data.companyInfo = def.companyInfo;
+      // === ترقية نظام الشركتين: كلاهما نظام محاسبي كامل ومستقل تماماً ===
+      const rawComp = user.activeCompany || (user.data && user.data.activeCompany) || 'wadi';
+      const normComp = (rawComp === 'rowad' || rawComp === 'alrayyan') ? 'rowad' : 'wadi';
+      if (!user.companies || typeof user.companies !== 'object') {
+        // أول ترقية من النسخة القديمة: نحفظ كامل البيانات الحالية في وادى الريان، وننقل أي مصروفات قديمة للرواد إلى نظام الرواد الكامل
+        const oldData = user.data;
+        const legacyRowadExp = Array.isArray(oldData.rayyanExpenses) ? oldData.rayyanExpenses.map(x => ({ ...x })) : [];
+        const legacyRowadCats = Array.isArray(oldData.rayyanExpenseCategories) && oldData.rayyanExpenseCategories.length
+          ? oldData.rayyanExpenseCategories.slice() : DEFAULT_EXPENSE_CATEGORIES.slice();
+        const wadiBucket = ensureCompanyBucketSchema(oldData, { seedCsv: true, seedExcel: true });
+        wadiBucket.companyInfo = Object.assign({}, wadiBucket.companyInfo || {}, { name: (wadiBucket.companyInfo && wadiBucket.companyInfo.name) || 'شركة وادى الريان' });
+        const rowadBucket = ensureCompanyBucketSchema({
+          expenses: legacyRowadExp,
+          expenseCategories: legacyRowadCats,
+          companyInfo: { name: 'شركة الرواد', phone: '', address: '', currency: 'EGP' },
+          csvExpMerged2026: true,
+          excelSheetsSeeded2026: true
+        }, { seedCsv: false, seedExcel: false });
+        user.companies = { wadi: wadiBucket, rowad: rowadBucket };
+      } else {
+        user.companies.wadi = ensureCompanyBucketSchema(user.companies.wadi || user.data, { seedCsv: true, seedExcel: true });
+        user.companies.rowad = ensureCompanyBucketSchema(user.companies.rowad || {}, { seedCsv: false, seedExcel: false });
+        if (!user.companies.rowad.companyInfo || !user.companies.rowad.companyInfo.name) {
+          user.companies.rowad.companyInfo = Object.assign({}, user.companies.rowad.companyInfo || {}, { name: 'شركة الرواد' });
+        }
+      }
+      user.activeCompany = normComp;
+      // ربط user.data بالشركة النشطة دائماً حتى تعمل كل المكونات الـ 100+ بسلاسة تامة
+      user.data = user.companies[normComp];
+      user.data.activeCompany = normComp;
+      if (!Array.isArray(user.data.excelClients)) user.data.excelClients = [];
+      if (!Array.isArray(user.data.excelSuppliers)) user.data.excelSuppliers = [];
+      if (!Array.isArray(user.data.excelClientNames) || !user.data.excelClientNames.length) user.data.excelClientNames = DEFAULT_EXCEL_CLIENT_NAMES.slice();
+      if (!Array.isArray(user.data.excelSupplierNames) || !user.data.excelSupplierNames.length) user.data.excelSupplierNames = DEFAULT_EXCEL_SUPPLIER_NAMES.slice();
       ['suppliers', 'clients'].forEach(key => {
         user.data[key] = (user.data[key] || []).map(r => {
           const w = Number(r.weight) || 0;
@@ -1425,7 +1537,7 @@
     const cloudHeaders = (a, extra) => Object.assign({ Authorization: 'Bearer ' + a.idToken }, extra || {});
 
     // ===================== محرك المزامنة (دمج على مستوى السجل) =====================
-    const SYNC_KEYS = ['custody', 'suppliers', 'clients', 'workers', 'warehouse', 'sales', 'expenses', 'rayyanExpenses', 'shipping', 'manualJournal', 'supplierProfiles', 'clientProfiles', 'employeeProfiles', 'shippingProfiles'];
+    const SYNC_KEYS = ['custody', 'suppliers', 'clients', 'workers', 'warehouse', 'sales', 'expenses', 'rayyanExpenses', 'shipping', 'manualJournal', 'excelClients', 'excelSuppliers', 'coalShips', 'coalSales', 'coalGen', 'supplierProfiles', 'clientProfiles', 'employeeProfiles', 'shippingProfiles'];
 
     function stable(v) {
       if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
@@ -1465,7 +1577,10 @@
       Object.keys(sy.tomb).forEach(id => { if (now - sy.tomb[id] > 90 * 864e5) delete sy.tomb[id]; });
       sy.known = sortObj(present);
       sy.tomb = sortObj(sy.tomb);
-      const mh = recHash({ c: user.data.companyInfo, t: user.data.charcoalTypes, ec: user.data.expenseCategories, rec: user.data.rayyanExpenseCategories, ac: user.data.activeCompany, f: user.data.fin });
+      if (user.companies && user.activeCompany && (user.activeCompany === 'wadi' || user.activeCompany === 'rowad')) {
+        user.companies[user.activeCompany] = user.data;
+      }
+      const mh = recHash({ c: user.data.companyInfo, t: user.data.charcoalTypes, ec: user.data.expenseCategories, rec: user.data.rayyanExpenseCategories, ac: user.activeCompany || user.data.activeCompany, ecn: user.data.excelClientNames, esn: user.data.excelSupplierNames, f: user.data.fin });
       if (user._restamp || sy.metaH !== mh) { sy.metaH = mh; sy.metaU = (first && sy.metaH === undefined) ? 1 : now; }
       if (sy.pwH !== user.passwordHash) { sy.pwH = user.passwordHash; sy.pwU = first ? 1 : now; }
       delete user._restamp;
@@ -1498,7 +1613,38 @@
         if (rd.expenseCategories) out.data.expenseCategories = rd.expenseCategories;
         if (rd.rayyanExpenseCategories) out.data.rayyanExpenseCategories = rd.rayyanExpenseCategories;
         if (rd.activeCompany) out.data.activeCompany = rd.activeCompany;
+        if (rd.excelClientNames) out.data.excelClientNames = rd.excelClientNames;
+        if (rd.excelSupplierNames) out.data.excelSupplierNames = rd.excelSupplierNames;
         if (rd.fin) out.data.fin = rd.fin;
+      }
+      // دمج بيانات الشركتين (وادى الريان / الرواد) على مستوى السجل أيضاً
+      const lc = L.companies || {}, rc = R.companies || {};
+      if (Object.keys(lc).length || Object.keys(rc).length) {
+        out.companies = {};
+        ['wadi', 'rowad'].forEach(cid => {
+          const lb = lc[cid] || {}, rb = rc[cid] || {};
+          const mergedB = JSON.parse(JSON.stringify(lb));
+          SYNC_KEYS.forEach(k => {
+            if (!Array.isArray(lb[k]) && !Array.isArray(rb[k])) return;
+            const lm = new Map((lb[k] || []).filter(r => r && r.id).map(r => [r.id, r]));
+            const rm = new Map((rb[k] || []).filter(r => r && r.id).map(r => [r.id, r]));
+            const res = [];
+            new Set([...lm.keys(), ...rm.keys()]).forEach(id => {
+              const lr = lm.get(id), rr = rm.get(id);
+              const pick = (lr && rr) ? ((rr._u || 0) > (lr._u || 0) ? rr : lr) : (lr || rr);
+              if (tomb[id] && tomb[id] >= (pick._u || 0)) return;
+              res.push(pick);
+            });
+            mergedB[k] = res;
+          });
+          if (metaRemote) {
+            ['companyInfo', 'charcoalTypes', 'expenseCategories', 'excelClientNames', 'excelSupplierNames', 'fin'].forEach(mk => {
+              if (rb[mk] !== undefined) mergedB[mk] = rb[mk];
+            });
+          }
+          out.companies[cid] = mergedB;
+        });
+        out.activeCompany = metaRemote && R.activeCompany ? R.activeCompany : (L.activeCompany || 'wadi');
       }
       const pwRemote = (rs.pwU || 0) > (ls.pwU || 0) && R.passwordHash;
       if (pwRemote) out.passwordHash = R.passwordHash;
@@ -2603,7 +2749,9 @@
       expenses:  { title: 'المصروفات والتصنيفات', sub: 'مصروفات مصنفة (عمومية، صيانة، مرتبات...) تُقرأ تلقائياً في القوائم', icon: 'receipt' },
       shipping:  { title: 'شركات الشحن', sub: 'مستحقات شركات الشحن بالجنيه المصري والدولار', icon: 'ship' },
       journal:   { title: 'دفتر قيود اليومية', sub: 'القيود التلقائية من كل الأقسام + قيود اليومية اليدوية المزدوجة', icon: 'book-open' },
-      finance:   { title: 'الدورة المحاسبية والقوائم المالية', sub: 'دفتر الأستاذ • ميزان المراجعة • المتاجرة • الأرباح والخسائر • المركز المالي', icon: 'scale' }
+      finance:   { title: 'الدورة المحاسبية والقوائم المالية', sub: 'دفتر الأستاذ • ميزان المراجعة • المتاجرة • الأرباح والخسائر • المركز المالي', icon: 'scale' },
+      sheets:    { title: 'شيت حساب العملاء والموردين', sub: 'الشيت الأزرق للعملاء ($) • الشيت الأصفر للموردين (EGP) • حاسبة تلقائية + ترحيل للمخازن والمبيعات', icon: 'file-spreadsheet' },
+      coalBook:  { title: 'دفتر الفحم — صافي ربح الشحنة', sub: 'شرا وفرز (فحم/سن/ضرس/تراب) • بيع • مصاريف • مخزون وصافي ربح كل شحنة (وادى الريان فقط)', icon: 'flame' }
     };
 
     const plusFin = (a, b) => ({ EGP: (Number(a && a.EGP) || 0) + (Number(b && b.EGP) || 0), '$': (Number(a && a['$']) || 0) + (Number(b && b['$']) || 0) });
@@ -2614,36 +2762,39 @@
     window.rayyanState = { filter: 'all', search: '', chartInst: null, pendingDeleteId: null };
 
     function getActiveCompany() {
-      if (!state.currentUser || !state.currentUser.data) return 'alrowad';
-      return state.currentUser.data.activeCompany === 'alrayyan' ? 'alrayyan' : 'alrowad';
+      if (!state.currentUser) return 'wadi';
+      const c = state.currentUser.activeCompany || (state.currentUser.data && state.currentUser.data.activeCompany) || 'wadi';
+      return (c === 'rowad' || c === 'alrayyan') ? 'rowad' : 'wadi';
     }
 
     function renderCompanySwitcherBar() {
       const comp = getActiveCompany();
-      const d = (state.currentUser && state.currentUser.data) || {};
-      const rExpTotal = (d.rayyanExpenses || []).reduce((a, x) => a + (Number(x.amount) || 0), 0);
-      const aExpTotal = (d.expenses || []).reduce((a, x) => a + (Number(x.amount) || 0), 0);
-      const isRowad = comp === 'alrowad';
+      const cs = (state.currentUser && state.currentUser.companies) || {};
+      const wData = cs.wadi || (comp === 'wadi' && state.currentUser ? state.currentUser.data : {}) || {};
+      const rData = cs.rowad || (comp === 'rowad' && state.currentUser ? state.currentUser.data : {}) || {};
+      const wExpTotal = (wData.expenses || []).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+      const rExpTotal = (rData.expenses || []).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+      const isWadi = comp === 'wadi';
       return `
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 px-1">
-            <span class="w-2.5 h-2.5 rounded-full ${isRowad ? 'bg-[#163a5f]' : 'bg-teal-600'}"></span>
-            <span class="text-xs font-extrabold text-slate-700">اختر الشركة:</span>
+            <span class="w-2.5 h-2.5 rounded-full ${isWadi ? 'bg-[#163a5f]' : 'bg-teal-600'}"></span>
+            <span class="text-xs font-extrabold text-slate-700">الشركة النشطة:</span>
           </div>
-          <div class="flex flex-1 sm:flex-none items-center gap-2 min-w-[260px]">
-            <button type="button" onclick="switchCompany('alrowad')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${isRowad ? 'bg-[#163a5f] text-white border-[#163a5f] shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#163a5f]/50'}">
+          <div class="flex flex-1 sm:flex-none items-center gap-2 min-w-[270px]">
+            <button type="button" onclick="switchCompany('wadi')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${isWadi ? 'bg-[#163a5f] text-white border-[#163a5f] shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#163a5f]/50'}">
               <i data-lucide="building-2" class="w-4 h-4"></i>
               <span>وادى الريان</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${isRowad ? 'bg-white/20 text-amber-200' : 'bg-slate-200/80 text-slate-600'}">نظام كامل</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full ${isWadi ? 'bg-white/20 text-amber-200' : 'bg-slate-200/80 text-slate-600'}">نظام كامل</span>
             </button>
-            <button type="button" onclick="switchCompany('alrayyan')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${!isRowad ? 'bg-teal-700 text-white border-teal-700 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-teal-500/50'}">
-              <i data-lucide="receipt" class="w-4 h-4"></i>
+            <button type="button" onclick="switchCompany('rowad')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${!isWadi ? 'bg-teal-700 text-white border-teal-700 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-teal-500/50'}">
+              <i data-lucide="building" class="w-4 h-4"></i>
               <span>الرواد</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${!isRowad ? 'bg-white/20 text-teal-100' : 'bg-teal-100 text-teal-800'}">مصروفات فقط</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full ${!isWadi ? 'bg-white/20 text-teal-100' : 'bg-teal-100 text-teal-800'}">نظام كامل</span>
             </button>
           </div>
           <div class="hidden md:flex items-center gap-3 text-[11px] text-slate-500 px-2">
-            <span>وادى الريان: <strong class="text-slate-800">${money(aExpTotal, 'EGP')}</strong></span>
+            <span>وادى الريان: <strong class="text-slate-800">${money(wExpTotal, 'EGP')}</strong></span>
             <span class="text-slate-300">|</span>
             <span>الرواد: <strong class="text-teal-700">${money(rExpTotal, 'EGP')}</strong></span>
           </div>
@@ -2652,8 +2803,22 @@
     }
 
     window.switchCompany = function(compId) {
-      if (!state.currentUser || !state.currentUser.data) return;
-      state.currentUser.data.activeCompany = compId === 'alrayyan' ? 'alrayyan' : 'alrowad';
+      if (!state.currentUser) return;
+      const target = (compId === 'rowad' || compId === 'alrayyan') ? 'rowad' : 'wadi';
+      if (!state.currentUser.companies) state.currentUser.companies = {};
+      const prev = getActiveCompany();
+      // حفظ الشركة الحالية قبل التبديل
+      state.currentUser.companies[prev] = state.currentUser.data;
+      if (!state.currentUser.companies[target]) {
+        state.currentUser.companies[target] = ensureCompanyBucketSchema({
+          companyInfo: { name: target === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان', phone: '', address: '', currency: 'EGP' },
+          csvExpMerged2026: target === 'rowad',
+          excelSheetsSeeded2026: target === 'rowad'
+        }, { seedCsv: target === 'wadi', seedExcel: target === 'wadi' });
+      }
+      state.currentUser.activeCompany = target;
+      state.currentUser.data = state.currentUser.companies[target];
+      state.currentUser.data.activeCompany = target;
       state.activeTab = 'home';
       state.searchQuery = '';
       state.selectedEntityId = 'all';
@@ -2661,7 +2826,7 @@
       saveCurrentUser();
       renderApp();
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast(compId === 'alrayyan' ? 'تم التبديل إلى شركة الرواد (مصروفات فقط)' : 'تم التبديل إلى شركة وادى الريان (النظام الكامل)', 'info');
+      showToast(target === 'rowad' ? 'تم التبديل إلى شركة الرواد (نظام محاسبي كامل ومستقل)' : 'تم التبديل إلى شركة وادى الريان (نظام محاسبي كامل ومستقل)', 'info');
     };
 
     window.setRayyanFilter = function(cat) {
@@ -2999,7 +3164,7 @@
         <div class="rounded-2xl bg-gradient-to-l from-[#163a5f] via-[#1b4673] to-[#0f2942] text-white p-5 sm:p-6 shadow-md border-b-4 border-[#d4af37]">
           <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
-              <h2 class="text-lg sm:text-xl font-extrabold">لوحة التحكم الرئيسية للشركة</h2>
+              <h2 class="text-lg sm:text-xl font-extrabold">لوحة التحكم الرئيسية — ${getActiveCompany() === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان'}</h2>
               <p class="text-xs text-sky-100/90 mt-0.5">اضغط على أي مربع للدخول للقسم — كل شحنة ومصروف وقيد يتسجل ويترحل تلقائياً للقوائم المالية</p>
             </div>
             <span class="text-xs font-bold px-3 py-1.5 rounded-full bg-white/15 border border-white/25 text-amber-200">${jSys.entries.length} قيد يومية نشط</span>
@@ -3039,6 +3204,10 @@
             ${card('workers', 'العمال والأجور', 'مربعات حضور أسبوعية (1 / 1.5 / 0) والسلف والمكافآت والصافي', formatNum(wNet) + ' EGP', (d.workers||[]).length + ' عامل', 'indigo')}
             ${card('shipping', 'شركات الشحن', 'مستحقات شركات الشحن والتخليص منفصلة بالجنيه والدولار', val(bs.payShip), (d.shippingProfiles||[]).length + ' شركة', 'violet')}
           </div>
+          <div class="mt-3 grid grid-cols-1 ${getActiveCompany()==='wadi' ? 'lg:grid-cols-2' : ''} gap-3.5">
+            ${card('sheets', 'شيت حساب العملاء والموردين (حاسبة تلقائية + ترحيل)', 'الشيت الأزرق للعملاء ($) والشيت الأصفر للموردين (EGP — سعر الطن × 0.04) مربوط تلقائياً بالمخازن والمبيعات والعملاء والموردين', ((d.excelClients||[]).length + ' عميل / ' + (d.excelSuppliers||[]).length + ' مورد'), 'جديد • ترحيل تلقائي', 'amber')}
+            ${getActiveCompany()==='wadi' ? card('coalBook', 'دفتر الفحم — صافي ربح الشحنة (خاص بوادى الريان)', 'حساب شرا وفرز الفحم (فحم، سن، ضرس، تراب، حجر، هالك)، بيع بالطن أو الشكاير، مصاريف كل شحنة، صافي الربح والفلوس المتأخرة', ((d.coalShips||[]).length + ' شحنة / ' + (d.coalSales||[]).length + ' بيعة'), 'خاص بوادى الريان', 'rose') : ''}
+          </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -3064,6 +3233,8 @@
             <button type="button" onclick="openModule('expenses'); setTimeout(()=>openRowModal(null), 60);" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition">+ مصروف سريع</button>
             <button type="button" onclick="openModule('warehouse'); setTimeout(()=>openRowModal(null), 60);" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold transition">+ شحنة شراء / بيع</button>
             <button type="button" onclick="openModule('journal'); setTimeout(()=>openJournalModal(), 60);" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold transition">+ قيد يومية يدوي</button>
+            <button type="button" onclick="openModule('sheets')" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition">📊 شيت العملاء والموردين</button>
+            ${getActiveCompany()==='wadi' ? `<button type="button" onclick="openModule('coalBook')" class="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-900 border border-orange-300 text-xs font-bold transition">🔥 دفتر الفحم (صافي الربح)</button>` : ''}
           </div>
         </div>
 
@@ -3137,43 +3308,1512 @@
       });
     }
 
-    // Main Render
-    function renderApp() {
-      if (getActiveCompany() === 'alrayyan') {
-        state.activeTab = 'home';
-        document.body.classList.toggle('tab-home', true);
-        document.body.classList.toggle('tab-fin', false);
-        document.body.classList.toggle('tab-journal', false);
-        document.getElementById('home-view').classList.remove('hidden');
-        document.getElementById('back-bar').classList.add('hidden');
-        document.getElementById('header-home-btn').classList.add('hidden');
-        document.getElementById('fin-view').classList.add('hidden');
-        document.getElementById('journal-view').classList.add('hidden');
-        renderRayyanWorkspace();
+
+    // ===================== شيت حساب العملاء (الأزرق $) والموردين (الأصفر EGP) + الترحيل التلقائي =====================
+    window.sheetState = {
+      subTab: 'clients',          // 'clients' | 'suppliers' | 'summary'
+      selectedClient: 'اوميد العراقي',
+      selectedSupplier: 'كامل الشريف',
+      bagWeightKg: 40,
+      autoPostOnSave: true,
+      editingType: null,
+      editingId: null,
+      pendingDelete: null
+    };
+
+    function ensureSheetArrays() {
+      const d = state.currentUser.data;
+      if (!Array.isArray(d.excelClients)) d.excelClients = [];
+      if (!Array.isArray(d.excelSuppliers)) d.excelSuppliers = [];
+      if (!Array.isArray(d.excelClientNames) || !d.excelClientNames.length) d.excelClientNames = DEFAULT_EXCEL_CLIENT_NAMES.slice();
+      if (!Array.isArray(d.excelSupplierNames) || !d.excelSupplierNames.length) d.excelSupplierNames = DEFAULT_EXCEL_SUPPLIER_NAMES.slice();
+      if (!Array.isArray(d.clientProfiles)) d.clientProfiles = [];
+      if (!Array.isArray(d.supplierProfiles)) d.supplierProfiles = [];
+      if (!Array.isArray(d.warehouse)) d.warehouse = [];
+      if (!Array.isArray(d.sales)) d.sales = [];
+      if (!Array.isArray(d.clients)) d.clients = [];
+      if (!Array.isArray(d.suppliers)) d.suppliers = [];
+    }
+
+    function ensureProfileByName(arrKey, name, currency) {
+      const d = state.currentUser.data;
+      const clean = String(name || '').trim();
+      if (!clean) return '';
+      let prof = (d[arrKey] || []).find(p => String(p.name || '').trim() === clean);
+      if (!prof) {
+        prof = {
+          id: (arrKey === 'clientProfiles' ? 'cp_sh_' : 'sp_sh_') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          name: clean,
+          currency: currency || (arrKey === 'clientProfiles' ? '$' : 'EGP'),
+          phone: '', address: '', notes: 'أُضيف تلقائياً من شيت الحساب'
+        };
+        d[arrKey].push(prof);
+      }
+      return prof.id;
+    }
+
+    // ترحيل صف من الشيت الأزرق (العملاء $) إلى: العملاء + المبيعات + المخازن (خرج) بدون تكرار
+    window.postExcelClientRow = function(id, silent) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const r = d.excelClients.find(x => x.id === id);
+      if (!r) return false;
+      const entityId = ensureProfileByName('clientProfiles', r.clientName, '$');
+      const total = Number(((Number(r.qty) || 0) * (Number(r.price) || 0)).toFixed(2));
+      r.total = total;
+      const paid = Number(r.paid) || 0;
+      const date = r.date || todayISO();
+      const desc = `شيت عميل: ${r.clientName} — ${r.item || 'فحم'} (${formatNum(r.qty)} طن × ${formatNum(r.price)} $)`;
+
+      // 1) المخازن (خرج)
+      const whData = {
+        linkedSheetId: r.id,
+        date,
+        item: r.item || 'فحم برتقال',
+        moveType: 'out',
+        entityId,
+        actual: 0, added: 0, out: Number(r.qty) || 0,
+        weight: Number(r.qty) || 0,
+        weightUnit: 'طن',
+        unitPrice: Number(r.price) || 0,
+        notes: (r.notes ? r.notes + ' — ' : '') + 'مُرحّل من الشيت الأزرق (' + r.clientName + ')'
+      };
+      const whIdx = d.warehouse.findIndex(w => w.linkedSheetId === r.id);
+      if (whIdx >= 0) d.warehouse[whIdx] = Object.assign({}, d.warehouse[whIdx], whData);
+      else d.warehouse.unshift(Object.assign({ id: 'wh_sh_' + r.id }, whData));
+
+      // 2) المبيعات
+      const slData = {
+        linkedSheetId: r.id,
+        saleType: 'bag',
+        date,
+        entityId,
+        item: r.item || 'فحم برتقال',
+        weight: Number(r.qty) || 0,
+        weightUnit: 'طن',
+        unitPrice: Number(r.price) || 0,
+        amountDue: total,
+        currency: '$',
+        payments: paid > 0 ? [{ amount: paid, date, note: 'دفعة مسجلة بالشيت الأزرق' }] : [],
+        notes: (r.notes ? r.notes + ' — ' : '') + 'مُرحّل من الشيت الأزرق (' + r.clientName + ')'
+      };
+      const slIdx = d.sales.findIndex(s => s.linkedSheetId === r.id);
+      if (slIdx >= 0) d.sales[slIdx] = Object.assign({}, d.sales[slIdx], slData);
+      else d.sales.unshift(Object.assign({ id: 'sl_sh_' + r.id }, slData));
+
+      // 3) حساب العميل
+      const clData = {
+        linkedSheetId: r.id,
+        entityId,
+        date,
+        desc,
+        item: r.item || 'فحم برتقال',
+        weight: Number(r.qty) || 0,
+        weightUnit: 'طن',
+        unitWeightPrice: Number(r.price) || 0,
+        amountDue: total,
+        advancePayment: 0,
+        payments: paid > 0 ? [{ amount: paid, date, note: 'مدفوع بالشيت الأزرق' }] : [],
+        notes: r.notes || ''
+      };
+      const clIdx = d.clients.findIndex(c => c.linkedSheetId === r.id);
+      if (clIdx >= 0) d.clients[clIdx] = Object.assign({}, d.clients[clIdx], clData);
+      else d.clients.unshift(Object.assign({ id: 'cl_sh_' + r.id }, clData));
+
+      r.posted = true;
+      r.postedAt = new Date().toISOString();
+      if (!silent) {
+        saveCurrentUser();
+        renderExcelSheetsView();
         refreshIcons();
+        showToast('تم ترحيل الصف تلقائياً للمخازن والمبيعات وحساب العميل ✓', 'success');
+      }
+      return true;
+    };
+
+    // ترحيل صف من الشيت الأصفر (الموردين EGP) إلى: الموردين + المخازن (وارد) بدون تكرار
+    window.postExcelSupplierRow = function(id, silent) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const r = d.excelSuppliers.find(x => x.id === id);
+      if (!r) return false;
+      const bagKg = Number(r.bagWeightKg) || Number(window.sheetState.bagWeightKg) || 40;
+      const factor = bagKg / 1000;
+      const tonPrice = Number(r.tonPrice) || 0;
+      const bags = Number(r.bags) || 0;
+      const pricePerBag = Number((tonPrice * factor).toFixed(2));
+      const total = Number((bags * pricePerBag).toFixed(2));
+      const totalTons = Number((bags * factor).toFixed(3));
+      r.bagWeightKg = bagKg;
+      r.price = pricePerBag;
+      r.total = total;
+      const paid = Number(r.paid) || 0;
+      const date = r.date || todayISO();
+      const entityId = ensureProfileByName('supplierProfiles', r.supplierName, 'EGP');
+      const desc = `شيت مورد: ${r.supplierName} — ${r.item || 'فحم'} (${formatNum(bags)} شكارة × ${formatNum(pricePerBag)} ج)`;
+
+      // 1) المخازن (وارد)
+      const whData = {
+        linkedSheetId: r.id,
+        date,
+        item: r.item || 'فحم برتقال',
+        moveType: 'in',
+        entityId,
+        actual: 0, added: totalTons, out: 0,
+        weight: totalTons,
+        weightUnit: 'طن',
+        unitPrice: tonPrice,
+        notes: (r.notes ? r.notes + ' — ' : '') + `${bags} شكارة (${bagKg} كجم) — مُرحّل من الشيت الأصفر`
+      };
+      const whIdx = d.warehouse.findIndex(w => w.linkedSheetId === r.id);
+      if (whIdx >= 0) d.warehouse[whIdx] = Object.assign({}, d.warehouse[whIdx], whData);
+      else d.warehouse.unshift(Object.assign({ id: 'wh_sh_' + r.id }, whData));
+
+      // 2) حساب المورد
+      const spData = {
+        linkedSheetId: r.id,
+        entityId,
+        date,
+        desc,
+        item: r.item || 'فحم برتقال',
+        weight: totalTons,
+        weightUnit: 'طن',
+        unitWeightPrice: tonPrice,
+        amountDue: total,
+        advancePayment: 0,
+        payments: paid > 0 ? [{ amount: paid, date, note: 'مدفوع بالشيت الأصفر' }] : [],
+        notes: (r.notes ? r.notes + ' — ' : '') + `${bags} شكارة × ${pricePerBag} ج`
+      };
+      const spIdx = d.suppliers.findIndex(s => s.linkedSheetId === r.id);
+      if (spIdx >= 0) d.suppliers[spIdx] = Object.assign({}, d.suppliers[spIdx], spData);
+      else d.suppliers.unshift(Object.assign({ id: 'sp_sh_' + r.id }, spData));
+
+      r.posted = true;
+      r.postedAt = new Date().toISOString();
+      if (!silent) {
+        saveCurrentUser();
+        renderExcelSheetsView();
+        refreshIcons();
+        showToast('تم ترحيل الصف تلقائياً للمخازن (وارد) وحساب المورد ✓', 'success');
+      }
+      return true;
+    };
+
+    window.postAllExcelClients = function() {
+      ensureSheetArrays();
+      const rows = state.currentUser.data.excelClients.filter(r => window.sheetState.selectedClient === '__all__' || r.clientName === window.sheetState.selectedClient);
+      let count = 0;
+      rows.forEach(r => { if (window.postExcelClientRow(r.id, true)) count++; });
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(`تم ترحيل ${count} صف إلى المخازن والمبيعات وحسابات العملاء ✓`, 'success');
+    };
+
+    window.postAllExcelSuppliers = function() {
+      ensureSheetArrays();
+      const rows = state.currentUser.data.excelSuppliers.filter(r => window.sheetState.selectedSupplier === '__all__' || r.supplierName === window.sheetState.selectedSupplier);
+      let count = 0;
+      rows.forEach(r => { if (window.postExcelSupplierRow(r.id, true)) count++; });
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(`تم ترحيل ${count} صف إلى المخازن (وارد) وحسابات الموردين ✓`, 'success');
+    };
+
+    window.setSheetSubTab = function(t) {
+      window.sheetState.subTab = t;
+      window.sheetState.pendingDelete = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.selectSheetClient = function(name) {
+      window.sheetState.selectedClient = name;
+      window.sheetState.pendingDelete = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.selectSheetSupplier = function(name) {
+      window.sheetState.selectedSupplier = name;
+      window.sheetState.pendingDelete = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.addSheetEntityName = function(type) {
+      ensureSheetArrays();
+      const inp = document.getElementById(type === 'clients' ? 'new-sheet-client-name' : 'new-sheet-supplier-name');
+      const val = String((inp && inp.value) || '').trim();
+      if (!val) { showToast('اكتب الاسم الأول قبل الإضافة', 'error'); return; }
+      const listKey = type === 'clients' ? 'excelClientNames' : 'excelSupplierNames';
+      if (!state.currentUser.data[listKey].includes(val)) {
+        state.currentUser.data[listKey].push(val);
+      }
+      if (type === 'clients') window.sheetState.selectedClient = val;
+      else window.sheetState.selectedSupplier = val;
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(`تمت إضافة "${val}" في الشيت`, 'success');
+    };
+
+    window.updateBagWeight = function(val) {
+      const kg = Number(val);
+      if (kg > 0) {
+        window.sheetState.bagWeightKg = kg;
+        window.recalcSheetSupplierPreview();
+      }
+    };
+
+    window.recalcSheetClientPreview = function() {
+      const q = Number((document.getElementById('sc-qty') || {}).value) || 0;
+      const p = Number((document.getElementById('sc-price') || {}).value) || 0;
+      const paid = Number((document.getElementById('sc-paid') || {}).value) || 0;
+      const total = Number((q * p).toFixed(2));
+      const rem = Number((total - paid).toFixed(2));
+      const tEl = document.getElementById('sc-total-preview');
+      const rEl = document.getElementById('sc-rem-preview');
+      if (tEl) tEl.textContent = '$' + formatNum(total);
+      if (rEl) rEl.textContent = '$' + formatNum(rem);
+    };
+
+    window.recalcSheetSupplierPreview = function() {
+      const tp = Number((document.getElementById('ss-tonprice') || {}).value) || 0;
+      const bags = Number((document.getElementById('ss-bags') || {}).value) || 0;
+      const kg = Number((document.getElementById('ss-bagkg') || {}).value) || 40;
+      const paid = Number((document.getElementById('ss-paid') || {}).value) || 0;
+      const factor = kg / 1000;
+      const pricePerBag = Number((tp * factor).toFixed(2));
+      const total = Number((bags * pricePerBag).toFixed(2));
+      const rem = Number((total - paid).toFixed(2));
+      const pEl = document.getElementById('ss-price-preview');
+      const tEl = document.getElementById('ss-total-preview');
+      const rEl = document.getElementById('ss-rem-preview');
+      if (pEl) pEl.textContent = formatNum(pricePerBag) + ' ج';
+      if (tEl) tEl.textContent = formatNum(total) + ' ج';
+      if (rEl) rEl.textContent = formatNum(rem) + ' ج';
+    };
+
+    window.saveSheetClientForm = function(e) {
+      if (e) e.preventDefault();
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const clientName = String((document.getElementById('sc-name') || {}).value || '').trim();
+      const date = (document.getElementById('sc-date') || {}).value || todayISO();
+      const item = String((document.getElementById('sc-item') || {}).value || '').trim() || 'فحم برتقال';
+      const qty = Number((document.getElementById('sc-qty') || {}).value) || 0;
+      const price = Number((document.getElementById('sc-price') || {}).value) || 0;
+      const paid = Number((document.getElementById('sc-paid') || {}).value) || 0;
+      const notes = String((document.getElementById('sc-notes') || {}).value || '').trim();
+      const autoPost = !!(document.getElementById('sc-autopost') && document.getElementById('sc-autopost').checked);
+      if (!clientName || qty <= 0) { showToast('اكتب اسم العميل والكمية أكبر من صفر', 'error'); return; }
+      if (!d.excelClientNames.includes(clientName)) d.excelClientNames.push(clientName);
+      const total = Number((qty * price).toFixed(2));
+      const editId = window.sheetState.editingType === 'clients' ? window.sheetState.editingId : null;
+      const maxSer = d.excelClients.filter(x => x.clientName === clientName).reduce((m, x) => Math.max(m, Number(x.serial) || 0), 0);
+      let row;
+      if (editId) {
+        row = d.excelClients.find(x => x.id === editId);
+        if (row) Object.assign(row, { clientName, date, item, qty, price, total, paid, notes });
+      } else {
+        row = { id: 'exc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), serial: maxSer + 1, clientName, date, item, qty, price, total, paid, notes, currency: '$', posted: false };
+        d.excelClients.push(row);
+      }
+      window.sheetState.selectedClient = clientName;
+      window.sheetState.editingId = null;
+      window.sheetState.editingType = null;
+      if (autoPost && row) window.postExcelClientRow(row.id, true);
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(autoPost ? 'تم حفظ الصف وترحيله تلقائياً للمخازن والمبيعات والعملاء ✓' : 'تم حفظ الصف في الشيت الأزرق ✓', 'success');
+    };
+
+    window.saveSheetSupplierForm = function(e) {
+      if (e) e.preventDefault();
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const supplierName = String((document.getElementById('ss-name') || {}).value || '').trim();
+      const date = (document.getElementById('ss-date') || {}).value || todayISO();
+      const item = String((document.getElementById('ss-item') || {}).value || '').trim() || 'فحم برتقال';
+      const tonPrice = Number((document.getElementById('ss-tonprice') || {}).value) || 0;
+      const bags = Number((document.getElementById('ss-bags') || {}).value) || 0;
+      const bagWeightKg = Number((document.getElementById('ss-bagkg') || {}).value) || 40;
+      const paid = Number((document.getElementById('ss-paid') || {}).value) || 0;
+      const notes = String((document.getElementById('ss-notes') || {}).value || '').trim();
+      const autoPost = !!(document.getElementById('ss-autopost') && document.getElementById('ss-autopost').checked);
+      if (!supplierName || bags <= 0) { showToast('اكتب اسم المورد وعدد الشكاير أكبر من صفر', 'error'); return; }
+      if (!d.excelSupplierNames.includes(supplierName)) d.excelSupplierNames.push(supplierName);
+      const factor = bagWeightKg / 1000;
+      const price = Number((tonPrice * factor).toFixed(2));
+      const total = Number((bags * price).toFixed(2));
+      const editId = window.sheetState.editingType === 'suppliers' ? window.sheetState.editingId : null;
+      const maxSer = d.excelSuppliers.filter(x => x.supplierName === supplierName).reduce((m, x) => Math.max(m, Number(x.serial) || 0), 0);
+      let row;
+      if (editId) {
+        row = d.excelSuppliers.find(x => x.id === editId);
+        if (row) Object.assign(row, { supplierName, date, item, tonPrice, bags, bagWeightKg, price, total, paid, notes });
+      } else {
+        row = { id: 'exs_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), serial: maxSer + 1, supplierName, date, item, tonPrice, bags, bagWeightKg, price, total, paid, notes, currency: 'EGP', posted: false };
+        d.excelSuppliers.push(row);
+      }
+      window.sheetState.selectedSupplier = supplierName;
+      window.sheetState.editingId = null;
+      window.sheetState.editingType = null;
+      if (autoPost && row) window.postExcelSupplierRow(row.id, true);
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(autoPost ? 'تم حفظ الصف وترحيله تلقائياً للمخازن والموردين ✓' : 'تم حفظ الصف في الشيت الأصفر ✓', 'success');
+    };
+
+    window.editSheetRow = function(type, id) {
+      window.sheetState.editingType = type;
+      window.sheetState.editingId = id;
+      renderExcelSheetsView();
+      refreshIcons();
+      const formEl = document.getElementById(type === 'clients' ? 'sc-form' : 'ss-form');
+      if (formEl) formEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    window.cancelSheetEdit = function() {
+      window.sheetState.editingType = null;
+      window.sheetState.editingId = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.askDeleteSheetRow = function(type, id) {
+      window.sheetState.pendingDelete = { type, id };
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.confirmDeleteSheetRow = function(type, id) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      if (type === 'clients') d.excelClients = d.excelClients.filter(x => x.id !== id);
+      else d.excelSuppliers = d.excelSuppliers.filter(x => x.id !== id);
+      window.sheetState.pendingDelete = null;
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast('تم حذف الصف من الشيت', 'info');
+    };
+    window.cancelDeleteSheetRow = function() {
+      window.sheetState.pendingDelete = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+
+    window.exportSheetCSV = function(type) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const csvEsc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      let lines = [];
+      let filename = '';
+      if (type === 'clients') {
+        const rows = d.excelClients.filter(r => window.sheetState.selectedClient === '__all__' || r.clientName === window.sheetState.selectedClient);
+        lines.push(['م','العميل','التاريخ','النوع','الكمية','السعر ($)','اجمالي السعر ($)','المدفوع ($)','الباقي ($)','ملاحظات'].map(csvEsc).join(','));
+        rows.forEach((r, i) => {
+          const tot = Number(((Number(r.qty)||0)*(Number(r.price)||0)).toFixed(2));
+          const rem = Number((tot - (Number(r.paid)||0)).toFixed(2));
+          lines.push([r.serial || (i+1), r.clientName, r.date, r.item, r.qty, r.price, tot, r.paid, rem, r.notes || ''].map(csvEsc).join(','));
+        });
+        filename = 'clients_sheet_' + (window.sheetState.selectedClient === '__all__' ? 'all' : window.sheetState.selectedClient) + '.csv';
+      } else {
+        const rows = d.excelSuppliers.filter(r => window.sheetState.selectedSupplier === '__all__' || r.supplierName === window.sheetState.selectedSupplier);
+        lines.push(['م','المورد','التاريخ','النوع','سعر الطن','عدد الشكاير','وزن الشكارة (كجم)','السعر للشكارة','اجمالي السعر (EGP)','المدفوع (EGP)','الباقي (EGP)','ملاحظات'].map(csvEsc).join(','));
+        rows.forEach((r, i) => {
+          const kg = Number(r.bagWeightKg) || 40;
+          const price = Number(((Number(r.tonPrice)||0)*(kg/1000)).toFixed(2));
+          const tot = Number(((Number(r.bags)||0)*price).toFixed(2));
+          const rem = Number((tot - (Number(r.paid)||0)).toFixed(2));
+          lines.push([r.serial || (i+1), r.supplierName, r.date, r.item, r.tonPrice, r.bags, kg, price, tot, r.paid, rem, r.notes || ''].map(csvEsc).join(','));
+        });
+        filename = 'suppliers_sheet_' + (window.sheetState.selectedSupplier === '__all__' ? 'all' : window.sheetState.selectedSupplier) + '.csv';
+      }
+      const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('تم تصدير ملف CSV بنجاح ✓', 'success');
+    };
+
+    function renderExcelSheetsView() {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const box = document.getElementById('sheets-view');
+      if (!box) return;
+      const sub = window.sheetState.subTab;
+      const compName = getActiveCompany() === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان';
+
+      const tabsHtml = `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="setSheetSubTab('clients')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='clients' ? 'bg-blue-800 text-white border-blue-800 shadow-sm' : 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'}">
+              <span>الشيت الأزرق — العملاء ($)</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full ${sub==='clients' ? 'bg-white/20 text-white' : 'bg-blue-200 text-blue-900'}">${d.excelClients.length}</span>
+            </button>
+            <button type="button" onclick="setSheetSubTab('suppliers')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='suppliers' ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-sm' : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'}">
+              <span>الشيت الأصفر — الموردين (EGP)</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full ${sub==='suppliers' ? 'bg-slate-900/15 text-slate-900' : 'bg-amber-200 text-amber-900'}">${d.excelSuppliers.length}</span>
+            </button>
+            <button type="button" onclick="setSheetSubTab('summary')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='summary' ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm' : 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'}">
+              <span>كشف مديونية شامل</span>
+            </button>
+          </div>
+          <span class="text-[11px] font-bold text-slate-500 px-2">البيانات داخل: <strong class="text-slate-800">${esc(compName)}</strong></span>
+        </div>`;
+
+      if (sub === 'clients') {
+        const sel = window.sheetState.selectedClient;
+        const rows = d.excelClients.filter(r => sel === '__all__' || r.clientName === sel);
+        const sumQty = rows.reduce((a, r) => a + (Number(r.qty) || 0), 0);
+        const sumTotal = rows.reduce((a, r) => a + ((Number(r.qty) || 0) * (Number(r.price) || 0)), 0);
+        const sumPaid = rows.reduce((a, r) => a + (Number(r.paid) || 0), 0);
+        const sumRem = sumTotal - sumPaid;
+        const editObj = (window.sheetState.editingType === 'clients' && window.sheetState.editingId) ? d.excelClients.find(x => x.id === window.sheetState.editingId) : null;
+
+        const namePills = [`<button type="button" onclick="selectSheetClient('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel==='__all__'?'bg-blue-900 text-white border-blue-900':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">الكل</button>`]
+          .concat(d.excelClientNames.map(n => `<button type="button" onclick="selectSheetClient('${esc(n)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel===n?'bg-blue-900 text-white border-blue-900':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">${esc(n)}</button>`)).join('');
+
+        const bodyRows = rows.length ? rows.map((r, idx) => {
+          const tot = Number(((Number(r.qty)||0)*(Number(r.price)||0)).toFixed(2));
+          const rem = Number((tot - (Number(r.paid)||0)).toFixed(2));
+          const isDel = window.sheetState.pendingDelete && window.sheetState.pendingDelete.type === 'clients' && window.sheetState.pendingDelete.id === r.id;
+          return `<tr class="${idx%2===0?'bg-blue-50/80':'bg-blue-100/70'} border-b border-blue-300 text-slate-900 hover:bg-blue-200/60">
+            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300">${r.serial || (idx+1)}</td>
+            <td class="px-2 py-2.5 whitespace-nowrap border-l border-blue-300 font-semibold" dir="ltr">${esc(r.date)}</td>
+            <td class="px-2 py-2.5 border-l border-blue-300 font-bold">${esc(r.item)}${sel==='__all__'?`<div class="text-[10px] text-blue-800">${esc(r.clientName)}</div>`:''}</td>
+            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300" dir="ltr">${Number(r.qty||0).toFixed(3)}</td>
+            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300" dir="ltr">$${formatNum(r.price)}</td>
+            <td class="px-2 py-2.5 text-center font-extrabold text-blue-950 border-l border-blue-300" dir="ltr">$${formatNum(tot)}</td>
+            <td class="px-2 py-2.5 text-center font-bold text-emerald-800 border-l border-blue-300" dir="ltr">$${formatNum(r.paid)}</td>
+            <td class="px-2 py-2.5 text-center font-extrabold ${rem>0?'text-rose-700':'text-emerald-700'} border-l border-blue-300" dir="ltr">$${formatNum(rem)}</td>
+            <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-blue-300">${esc(r.notes || '')}</td>
+            <td class="px-2 py-2.5 text-center whitespace-nowrap">
+              <div class="inline-flex items-center gap-1">
+                <button type="button" onclick="postExcelClientRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-blue-800 text-white hover:bg-blue-900'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>
+                <button type="button" onclick="editSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-blue-300 text-blue-900 text-[10px] font-bold">تعديل</button>
+                ${isDel
+                  ? `<button type="button" onclick="confirmDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
+                  : `<button type="button" onclick="askDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
+              </div>
+            </td>
+          </tr>`;
+        }).join('') : `<tr><td colspan="10" class="py-8 text-center text-sm text-slate-500 bg-blue-50/40">لا توجد صفوف مسجلة لهذا العميل بعد — أضف أول صف من النموذج بالأسفل</td></tr>`;
+
+        box.innerHTML = tabsHtml + `
+          <div class="rounded-2xl border-2 border-blue-400 overflow-hidden shadow-sm bg-white">
+            <div class="bg-[#e8a94a] px-4 py-3 text-center border-b-2 border-blue-800 flex flex-wrap items-center justify-between gap-2">
+              <div class="text-right">
+                <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">حساب ${sel==='__all__'?'جميع العملاء':esc(sel)}</h3>
+                <p class="text-[11px] font-bold text-slate-800/80">الشيت الأزرق (بيانات العملاء — الدولار $) • إجمالي السعر = الكمية × السعر</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="postAllExcelClients()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والمبيعات والعملاء</button>
+                <button type="button" onclick="exportSheetCSV('clients')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold">تصدير CSV</button>
+              </div>
+            </div>
+
+            <div class="bg-blue-50 px-3 py-2.5 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
+              <div class="flex items-center gap-1.5">
+                <input id="new-sheet-client-name" type="text" placeholder="اسم عميل جديد..." class="px-2.5 py-1.5 rounded-lg border border-blue-300 text-xs bg-white w-36 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button type="button" onclick="addSheetEntityName('clients')" class="px-2.5 py-1.5 rounded-lg bg-blue-800 text-white text-xs font-bold">+ تبويب</button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs sm:text-sm border-collapse">
+                <thead>
+                  <tr class="bg-[#1e3a8a] text-white font-extrabold">
+                    <th class="px-2 py-2.5 border-l border-blue-700">م</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">التاريخ</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">النوع</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">الكمية (طن)</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">السعر ($)</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">اجمالي السعر</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">المدفوع</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">الباقي</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">ملاحظات</th>
+                    <th class="px-2 py-2.5">الترحيل / إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody>${bodyRows}</tbody>
+                <tfoot>
+                  <tr class="bg-[#1e3a8a]/10 font-extrabold text-blue-950 border-t-2 border-blue-800">
+                    <td colspan="3" class="px-3 py-2.5 border-l border-blue-300">الإجمالي (${rows.length} صف)</td>
+                    <td class="px-2 py-2.5 text-center border-l border-blue-300" dir="ltr">${sumQty.toFixed(3)}</td>
+                    <td class="px-2 py-2.5 border-l border-blue-300"></td>
+                    <td class="px-2 py-2.5 text-center border-l border-blue-300" dir="ltr">$${formatNum(sumTotal)}</td>
+                    <td class="px-2 py-2.5 text-center text-emerald-800 border-l border-blue-300" dir="ltr">$${formatNum(sumPaid)}</td>
+                    <td class="px-2 py-2.5 text-center ${sumRem>0?'text-rose-700':'text-emerald-700'} border-l border-blue-300" dir="ltr">$${formatNum(sumRem)}</td>
+                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">الترحيل يحدّث: المخازن (خرج) + المبيعات + العملاء</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <form id="sc-form" onsubmit="saveSheetClientForm(event)" class="p-4 bg-slate-50 border-t border-blue-200 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-sm font-extrabold text-blue-950">${editObj ? 'تعديل صف عميل' : '+ إضافة عملية جديدة في الشيت الأزرق'}</h4>
+                <div class="flex items-center gap-3 text-xs font-bold">
+                  <span>الإجمالي: <strong id="sc-total-preview" class="text-blue-900">$${formatNum(editObj ? (editObj.qty*editObj.price) : 0)}</strong></span>
+                  <span>الباقي: <strong id="sc-rem-preview" class="text-rose-700">$${formatNum(editObj ? (editObj.qty*editObj.price - editObj.paid) : 0)}</strong></span>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">العميل</label><input id="sc-name" list="sheet-clients-list" required value="${esc(editObj ? editObj.clientName : (sel==='__all__'?'اوميد العراقي':sel))}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">التاريخ</label><input id="sc-date" type="date" value="${esc(editObj ? editObj.date : todayISO())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">النوع</label><input id="sc-item" value="${esc(editObj ? editObj.item : 'فحم برتقال')}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">الكمية (طن)</label><input id="sc-qty" type="number" step="0.001" required oninput="recalcSheetClientPreview()" value="${editObj ? editObj.qty : ''}" placeholder="16.990" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">السعر ($)</label><input id="sc-price" type="number" step="0.01" required oninput="recalcSheetClientPreview()" value="${editObj ? editObj.price : ''}" placeholder="625" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المدفوع ($)</label><input id="sc-paid" type="number" step="0.01" oninput="recalcSheetClientPreview()" value="${editObj ? editObj.paid : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="sc-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="08-Sep" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              </div>
+              <datalist id="sheet-clients-list">${d.excelClientNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input id="sc-autopost" type="checkbox" checked class="w-4 h-4 accent-emerald-600">
+                  <span>ترحيل تلقائي عند الحفظ للمخازن (خرج) والمبيعات وحساب العميل</span>
+                </label>
+                <div class="flex items-center gap-2">
+                  ${editObj ? `<button type="button" onclick="cancelSheetEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
+                  <button type="submit" class="px-4 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-extrabold">${editObj ? 'حفظ التعديل' : 'إضافة وحساب'}</button>
+                </div>
+              </div>
+            </form>
+          </div>`;
         return;
       }
+
+      if (sub === 'suppliers') {
+        const sel = window.sheetState.selectedSupplier;
+        const rows = d.excelSuppliers.filter(r => sel === '__all__' || r.supplierName === sel);
+        const sumBags = rows.reduce((a, r) => a + (Number(r.bags) || 0), 0);
+        const sumTotal = rows.reduce((a, r) => {
+          const kg = Number(r.bagWeightKg) || 40;
+          const p = (Number(r.tonPrice) || 0) * (kg / 1000);
+          return a + ((Number(r.bags) || 0) * p);
+        }, 0);
+        const sumPaid = rows.reduce((a, r) => a + (Number(r.paid) || 0), 0);
+        const sumRem = sumTotal - sumPaid;
+        const editObj = (window.sheetState.editingType === 'suppliers' && window.sheetState.editingId) ? d.excelSuppliers.find(x => x.id === window.sheetState.editingId) : null;
+
+        const namePills = [`<button type="button" onclick="selectSheetSupplier('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel==='__all__'?'bg-green-800 text-white border-green-800':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">الكل</button>`]
+          .concat(d.excelSupplierNames.map(n => `<button type="button" onclick="selectSheetSupplier('${esc(n)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel===n?'bg-green-800 text-white border-green-800':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">${esc(n)}</button>`)).join('');
+
+        const bodyRows = rows.length ? rows.map((r, idx) => {
+          const kg = Number(r.bagWeightKg) || 40;
+          const pricePerBag = Number(((Number(r.tonPrice)||0)*(kg/1000)).toFixed(2));
+          const tot = Number(((Number(r.bags)||0)*pricePerBag).toFixed(2));
+          const rem = Number((tot - (Number(r.paid)||0)).toFixed(2));
+          const isDel = window.sheetState.pendingDelete && window.sheetState.pendingDelete.type === 'suppliers' && window.sheetState.pendingDelete.id === r.id;
+          return `<tr class="${idx%2===0?'bg-white':'bg-amber-50/70'} border-b border-slate-300 text-slate-900 hover:bg-yellow-100/70">
+            <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300">${r.serial || (idx+1)}</td>
+            <td class="px-2 py-2.5 whitespace-nowrap border-l border-slate-300 font-semibold" dir="ltr">${esc(r.date)}</td>
+            <td class="px-2 py-2.5 border-l border-slate-300 font-bold">${esc(r.item)}${sel==='__all__'?`<div class="text-[10px] text-green-800">${esc(r.supplierName)}</div>`:''}</td>
+            <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300" dir="ltr">${formatNum(r.tonPrice)}</td>
+            <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300" dir="ltr">${formatNum(r.bags)}</td>
+            <td class="px-2 py-2.5 text-center font-bold text-slate-700 border-l border-slate-300" dir="ltr">${formatNum(pricePerBag)}</td>
+            <td class="px-2 py-2.5 text-center font-extrabold text-slate-950 border-l border-slate-300" dir="ltr">${formatNum(tot)}</td>
+            <td class="px-2 py-2.5 text-center font-bold text-emerald-800 border-l border-slate-300" dir="ltr">${formatNum(r.paid)}</td>
+            <td class="px-2 py-2.5 text-center font-extrabold ${rem>0?'text-rose-700':'text-emerald-700'} border-l border-slate-300" dir="ltr">${formatNum(rem)}</td>
+            <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-300">${esc(r.notes || '')}</td>
+            <td class="px-2 py-2.5 text-center whitespace-nowrap">
+              <div class="inline-flex items-center gap-1">
+                <button type="button" onclick="postExcelSupplierRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-green-700 text-white hover:bg-green-800'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>
+                <button type="button" onclick="editSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
+                ${isDel
+                  ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
+                  : `<button type="button" onclick="askDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
+              </div>
+            </td>
+          </tr>`;
+        }).join('') : `<tr><td colspan="11" class="py-8 text-center text-sm text-slate-500">لا توجد صفوف مسجلة لهذا المورد بعد — أضف أول صف من النموذج بالأسفل</td></tr>`;
+
+        box.innerHTML = tabsHtml + `
+          <div class="rounded-2xl border-2 border-amber-400 overflow-hidden shadow-sm bg-white">
+            <div class="bg-[#fef08a] px-4 py-3 border-b-2 border-green-700 flex flex-wrap items-center justify-between gap-2">
+              <div class="text-right">
+                <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">حساب ${sel==='__all__'?'جميع الموردين':esc(sel)}</h3>
+                <p class="text-[11px] font-bold text-slate-800/80">الشيت الأصفر (بيانات الموردين — الجنيه EGP) • السعر = سعر الطن × (وزن الشكارة / 1000) • افتراضي 40 كجم (× 0.04)</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="postAllExcelSuppliers()" class="px-3 py-1.5 rounded-lg bg-green-800 hover:bg-green-900 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والموردين</button>
+                <button type="button" onclick="exportSheetCSV('suppliers')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold">تصدير CSV</button>
+              </div>
+            </div>
+
+            <div class="bg-amber-50 px-3 py-2.5 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
+              <div class="flex items-center gap-1.5">
+                <input id="new-sheet-supplier-name" type="text" placeholder="اسم مورد جديد..." class="px-2.5 py-1.5 rounded-lg border border-amber-400 text-xs bg-white w-36 focus:outline-none focus:ring-2 focus:ring-green-600">
+                <button type="button" onclick="addSheetEntityName('suppliers')" class="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-bold">+ تبويب</button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs sm:text-sm border-collapse">
+                <thead>
+                  <tr class="bg-[#15803d] text-white font-extrabold">
+                    <th class="px-2 py-2.5 border-l border-green-800">م</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">التاريخ</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">النوع</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">سعر الطن</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">عدد الشكاير</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">السعر</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">اجمالي السعر</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">المدفوع</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">الباقي</th>
+                    <th class="px-2 py-2.5 border-l border-green-800">ملاحظات</th>
+                    <th class="px-2 py-2.5">الترحيل / إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody>${bodyRows}</tbody>
+                <tfoot>
+                  <tr class="bg-amber-100 font-extrabold text-slate-950 border-t-2 border-green-800">
+                    <td colspan="4" class="px-3 py-2.5 border-l border-slate-300">الإجمالي (${rows.length} صف)</td>
+                    <td class="px-2 py-2.5 text-center border-l border-slate-300" dir="ltr">${formatNum(sumBags)}</td>
+                    <td class="px-2 py-2.5 border-l border-slate-300"></td>
+                    <td class="px-2 py-2.5 text-center border-l border-slate-300" dir="ltr">${formatNum(sumTotal)} EGP</td>
+                    <td class="px-2 py-2.5 text-center text-emerald-800 border-l border-slate-300" dir="ltr">${formatNum(sumPaid)} EGP</td>
+                    <td class="px-2 py-2.5 text-center ${sumRem>0?'text-rose-700':'text-emerald-700'} border-l border-slate-300" dir="ltr">${formatNum(sumRem)} EGP</td>
+                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">الترحيل يحدّث: المخازن (وارد) + الموردين</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <form id="ss-form" onsubmit="saveSheetSupplierForm(event)" class="p-4 bg-slate-50 border-t border-amber-300 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-sm font-extrabold text-slate-900">${editObj ? 'تعديل صف مورد' : '+ إضافة توريد جديد في الشيت الأصفر'}</h4>
+                <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+                  <span>سعر الشكارة: <strong id="ss-price-preview" class="text-green-800">${editObj ? formatNum((editObj.tonPrice*(editObj.bagWeightKg||40)/1000))+' ج' : '0 ج'}</strong></span>
+                  <span>الإجمالي: <strong id="ss-total-preview" class="text-slate-900">${editObj ? formatNum(editObj.total)+' ج' : '0 ج'}</strong></span>
+                  <span>الباقي: <strong id="ss-rem-preview" class="text-rose-700">${editObj ? formatNum(editObj.total - editObj.paid)+' ج' : '0 ج'}</strong></span>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المورد</label><input id="ss-name" list="sheet-suppliers-list" required value="${esc(editObj ? editObj.supplierName : (sel==='__all__'?'كامل الشريف':sel))}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">التاريخ</label><input id="ss-date" type="date" value="${esc(editObj ? editObj.date : todayISO())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">النوع</label><input id="ss-item" value="${esc(editObj ? editObj.item : 'فحم برتقال')}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">سعر الطن</label><input id="ss-tonprice" type="number" step="0.01" required oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.tonPrice : ''}" placeholder="11800" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">عدد الشكاير</label><input id="ss-bags" type="number" step="1" required oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.bags : ''}" placeholder="300" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">وزن الشكارة (كجم)</label><input id="ss-bagkg" type="number" step="1" oninput="updateBagWeight(this.value)" value="${editObj ? (editObj.bagWeightKg||40) : window.sheetState.bagWeightKg}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المدفوع (EGP)</label><input id="ss-paid" type="number" step="0.01" oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.paid : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="ss-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="20-Aug" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              </div>
+              <datalist id="sheet-suppliers-list">${d.excelSupplierNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input id="ss-autopost" type="checkbox" checked class="w-4 h-4 accent-green-700">
+                  <span>ترحيل تلقائي عند الحفظ للمخازن (وارد) وحساب المورد</span>
+                </label>
+                <div class="flex items-center gap-2">
+                  ${editObj ? `<button type="button" onclick="cancelSheetEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
+                  <button type="submit" class="px-4 py-1.5 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs font-extrabold">${editObj ? 'حفظ التعديل' : 'إضافة وحساب'}</button>
+                </div>
+              </div>
+            </form>
+          </div>`;
+        return;
+      }
+
+      // كشف مديونية شامل
+      const cMap = {};
+      d.excelClients.forEach(r => {
+        const k = r.clientName || 'عميل';
+        if (!cMap[k]) cMap[k] = { qty: 0, total: 0, paid: 0, count: 0 };
+        cMap[k].qty += Number(r.qty) || 0;
+        cMap[k].total += (Number(r.qty) || 0) * (Number(r.price) || 0);
+        cMap[k].paid += Number(r.paid) || 0;
+        cMap[k].count++;
+      });
+      const sMap = {};
+      d.excelSuppliers.forEach(r => {
+        const k = r.supplierName || 'مورد';
+        const kg = Number(r.bagWeightKg) || 40;
+        const p = (Number(r.tonPrice) || 0) * (kg / 1000);
+        if (!sMap[k]) sMap[k] = { bags: 0, total: 0, paid: 0, count: 0 };
+        sMap[k].bags += Number(r.bags) || 0;
+        sMap[k].total += (Number(r.bags) || 0) * p;
+        sMap[k].paid += Number(r.paid) || 0;
+        sMap[k].count++;
+      });
+      const cRows = Object.entries(cMap).map(([n, v]) => `<tr class="border-b border-slate-200"><td class="px-3 py-2 font-bold">${esc(n)}</td><td class="px-2 py-2 text-center">${v.count}</td><td class="px-2 py-2 text-center" dir="ltr">${v.qty.toFixed(3)}</td><td class="px-2 py-2 text-center font-bold" dir="ltr">$${formatNum(v.total)}</td><td class="px-2 py-2 text-center text-emerald-700 font-bold" dir="ltr">$${formatNum(v.paid)}</td><td class="px-2 py-2 text-center font-extrabold ${(v.total-v.paid)>0?'text-rose-700':'text-emerald-700'}" dir="ltr">$${formatNum(v.total-v.paid)}</td></tr>`).join('') || `<tr><td colspan="6" class="py-4 text-center text-slate-500">لا توجد بيانات عملاء</td></tr>`;
+      const sRows = Object.entries(sMap).map(([n, v]) => `<tr class="border-b border-slate-200"><td class="px-3 py-2 font-bold">${esc(n)}</td><td class="px-2 py-2 text-center">${v.count}</td><td class="px-2 py-2 text-center">${formatNum(v.bags)}</td><td class="px-2 py-2 text-center font-bold" dir="ltr">${formatNum(v.total)} EGP</td><td class="px-2 py-2 text-center text-emerald-700 font-bold" dir="ltr">${formatNum(v.paid)} EGP</td><td class="px-2 py-2 text-center font-extrabold ${(v.total-v.paid)>0?'text-rose-700':'text-emerald-700'}" dir="ltr">${formatNum(v.total-v.paid)} EGP</td></tr>`).join('') || `<tr><td colspan="6" class="py-4 text-center text-slate-500">لا توجد بيانات موردين</td></tr>`;
+
+      box.innerHTML = tabsHtml + `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="rounded-2xl border-2 border-blue-300 bg-white overflow-hidden shadow-sm">
+            <div class="bg-[#1e3a8a] text-white px-4 py-3 font-extrabold text-sm">كشف مديونية العملاء (الشيت الأزرق — $)</div>
+            <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-blue-50 text-blue-950 border-b border-blue-200"><th class="px-3 py-2 text-right">العميل</th><th class="px-2 py-2">العمليات</th><th class="px-2 py-2">الكمية (طن)</th><th class="px-2 py-2">الإجمالي</th><th class="px-2 py-2">المدفوع</th><th class="px-2 py-2">الباقي (لنا)</th></tr></thead><tbody>${cRows}</tbody></table></div>
+          </div>
+          <div class="rounded-2xl border-2 border-amber-300 bg-white overflow-hidden shadow-sm">
+            <div class="bg-[#15803d] text-white px-4 py-3 font-extrabold text-sm">كشف مديونية الموردين (الشيت الأصفر — EGP)</div>
+            <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-amber-50 text-slate-900 border-b border-amber-200"><th class="px-3 py-2 text-right">المورد</th><th class="px-2 py-2">العمليات</th><th class="px-2 py-2">الشكاير</th><th class="px-2 py-2">الإجمالي</th><th class="px-2 py-2">المدفوع</th><th class="px-2 py-2">الباقي (علينا)</th></tr></thead><tbody>${sRows}</tbody></table></div>
+          </div>
+        </div>`;
+    }
+
+
+    // ===================== دفتر الفحم — حساب صافي ربح الشحنة (خاص بشركة وادى الريان فقط) =====================
+    window.cbState = {
+      tab: 'sum',       // 'sum' | 'buy' | 'sell' | 'exp' | 'stock'
+      pickShip: '',
+      pendingDelete: null
+    };
+
+    const CB_K = { coal: 'فحم', sen: 'سن', ders: 'ضرس', torab: 'تراب' };
+    const CB_BY = ['sen', 'ders', 'torab'];
+    const CB_E = { farz: 'فرز', naql: 'نقل', omal: 'عمال', kahraba: 'كهربا', shakayer: 'شكاير', other: 'أخرى' };
+    const CB_BUY_E = ['farz', 'naql', 'omal', 'shakayer', 'other'];
+    const CB_SELL_E = ['shakayer', 'omal', 'naql', 'kahraba', 'other'];
+
+    const cbNum = v => Number(String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.').replace(/[,٬]/g, '')) || 0;
+    const cbF = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US');
+    const cbExps = x => typeof x.exp === 'number' ? { other: x.exp } : (x.exp || {});
+    const cbTot = o => Object.values(o || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+    const cbAdd = (a, fn) => (a || []).reduce((t, x) => t + (Number(fn(x)) || 0), 0);
+    const cbPaid = x => (x.paid !== undefined && x.paid !== null) ? Number(x.paid) : (Number(x.tons) || 0) * (Number(x.rate) || 0);
+
+    function ensureCoalBookArrays() {
+      const d = state.currentUser.data;
+      if (!Array.isArray(d.coalShips)) d.coalShips = [];
+      if (!Array.isArray(d.coalSales)) d.coalSales = [];
+      if (!Array.isArray(d.coalGen)) d.coalGen = [];
+    }
+
+    function cbOf(salesArr, s, k) {
+      return salesArr.filter(x => x.ship === s.id && (x.kind || 'coal') === k);
+    }
+    function cbRest(salesArr, s, k) {
+      return (Number(s[k]) || 0) - cbAdd(cbOf(salesArr, s, k), x => x.tons);
+    }
+    function cbCalc(salesArr, s) {
+      const q = k => k === 'coal' ? (Number(s.tons) || 0) + (Number(s.adj) || 0) : (Number(s[k]) || 0);
+      const keys = Object.keys(CB_K);
+      const total = (Number(s.price) || 0) + cbTot(cbExps(s));
+      const n = cbAdd(keys, q);
+      const unit = n > 0 ? total / n : 0;
+      const it = {};
+      keys.forEach(k => {
+        const a = cbOf(salesArr, s, k);
+        const sold = cbAdd(a, x => x.tons);
+        it[k] = {
+          q: q(k),
+          sold,
+          left: q(k) - sold,
+          rev: cbAdd(a, x => (Number(x.tons) || 0) * (Number(x.rate) || 0)),
+          se: cbAdd(a, x => cbTot(cbExps(x))),
+          cost: unit
+        };
+      });
+      keys.forEach(k => {
+        const x = it[k];
+        x.profit = x.rev - x.se - x.sold * x.cost;
+      });
+      return {
+        split: true,
+        it,
+        total,
+        sold: it.coal.sold,
+        left: it.coal.left,
+        cost: it.coal.cost,
+        profit: cbAdd(keys, k => it[k].profit),
+        value: cbAdd(keys, k => it[k].left * it[k].cost)
+      };
+    }
+
+    window.setCoalBookTab = function(t) {
+      window.cbState.tab = t;
+      window.cbState.pendingDelete = null;
+      renderCoalBookView();
+      refreshIcons();
+    };
+    window.setCoalExpFilter = function(sid) {
+      window.cbState.pickShip = sid || '';
+      renderCoalBookView();
+      refreshIcons();
+    };
+
+    window.recalcCoalBuyLive = function() {
+      const raw = cbNum((document.getElementById('cb-buy-raw') || {}).value);
+      const unit = cbNum((document.getElementById('cb-buy-unit') || {}).value);
+      const expSum = CB_BUY_E.reduce((a, k) => a + cbNum((document.getElementById('cb-buy-exp-' + k) || {}).value), 0);
+      const outN = Object.keys(CB_K).reduce((a, k) => a + cbNum((document.getElementById('cb-buy-out-' + k) || {}).value), 0);
+      const el = document.getElementById('cb-buy-live');
+      if (el) {
+        if (outN > 0) {
+          const perTon = (raw * unit + expSum) / outN;
+          el.textContent = 'الطن واقف عليك بـ ' + cbF(perTon) + ' ج (إجمالي الناتج: ' + cbF(outN) + ' طن)';
+        } else {
+          el.textContent = '';
+        }
+      }
+    };
+
+    window.submitCoalBuy = function(e) {
+      if (e) e.preventDefault();
+      if (getActiveCompany() !== 'wadi') return;
+      ensureCoalBookArrays();
+      const date = (document.getElementById('cb-buy-date') || {}).value || todayISO();
+      const name = String((document.getElementById('cb-buy-name') || {}).value || '').trim();
+      const mat = (document.getElementById('cb-buy-mat') || {}).value || 'فحم';
+      const raw = cbNum((document.getElementById('cb-buy-raw') || {}).value);
+      const unit = cbNum((document.getElementById('cb-buy-unit') || {}).value);
+      const coal = cbNum((document.getElementById('cb-buy-out-coal') || {}).value);
+      if (!name || raw <= 0 || unit <= 0 || coal <= 0) {
+        showToast('اكتب اسم الشحنة/المورد والأطنان والسعر والفحم الصافي', 'error');
+        return;
+      }
+      const exp = {};
+      CB_BUY_E.forEach(k => exp[k] = cbNum((document.getElementById('cb-buy-exp-' + k) || {}).value));
+      const ship = {
+        id: 'cbs_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        date, name, mat, raw,
+        price: Number((raw * unit).toFixed(2)),
+        tons: coal,
+        sen: cbNum((document.getElementById('cb-buy-out-sen') || {}).value),
+        ders: cbNum((document.getElementById('cb-buy-out-ders') || {}).value),
+        torab: cbNum((document.getElementById('cb-buy-out-torab') || {}).value),
+        stone: cbNum((document.getElementById('cb-buy-stone') || {}).value),
+        exp, adj: 0,
+        at: new Date().toISOString()
+      };
+      state.currentUser.data.coalShips.unshift(ship);
+      window.cbPostShipToMain(ship.id, true);
+      saveCurrentUser();
+      window.cbState.tab = 'stock';
+      renderCoalBookView();
+      refreshIcons();
+      showToast('تم تسجيل الشحنة وترحيلها تلقائياً للمخازن والموردين والمصروفات والأرباح ✓', 'success');
+    };
+
+    window.recalcCoalSellLive = function() {
+      ensureCoalBookArrays();
+      const ships = state.currentUser.data.coalShips;
+      const salesArr = state.currentUser.data.coalSales;
+      const shipId = (document.getElementById('cb-sell-ship') || {}).value;
+      const kind = (document.getElementById('cb-sell-kind') || {}).value || 'coal';
+      const how = (document.getElementById('cb-sell-how') || {}).value || 'ton';
+      const isBag = how === 'bag';
+      const tonBox = document.getElementById('cb-sell-ton-box');
+      const bagBox = document.getElementById('cb-sell-bag-box');
+      if (tonBox) tonBox.classList.toggle('hidden', isBag);
+      if (bagBox) bagBox.classList.toggle('hidden', !isBag);
+      const sum = document.getElementById('cb-sell-live');
+      if (!sum) return;
+      const s = ships.find(x => x.id === shipId);
+      if (!s) { sum.innerHTML = ''; return; }
+      const c = cbCalc(salesArr, s);
+      const isCoal = kind === 'coal';
+      const left = isCoal ? c.left : cbRest(salesArr, s, kind);
+      const made = isCoal ? (Number(s.tons) || 0) + (Number(s.adj) || 0) : (Number(s[kind]) || 0);
+      const bags = cbNum((document.getElementById('cb-sell-bags') || {}).value);
+      const kg = cbNum((document.getElementById('cb-sell-kg') || {}).value);
+      const bagPrice = cbNum((document.getElementById('cb-sell-bagprice') || {}).value);
+      const tonsIn = cbNum((document.getElementById('cb-sell-tons') || {}).value);
+      const rateIn = cbNum((document.getElementById('cb-sell-rate') || {}).value);
+      const tons = isBag ? bags * kg / 1000 : tonsIn;
+      const total = isBag ? bags * bagPrice : tonsIn * rateIn;
+      const unit = c.it[kind].cost;
+      const kBox = (lbl, val, cls) => `<div class="rounded-xl border border-orange-200 bg-white p-2.5 text-center"><span class="block text-[11px] text-slate-600">${lbl}</span><b class="block text-sm sm:text-base font-extrabold ${cls||'text-[#b8420f]'}" dir="ltr">${val}</b></div>`;
+      let h = kBox('طن ال' + CB_K[kind] + ' واقف بـ', cbF(unit));
+      if (isBag) h += kBox('الشيكارة واقفة بـ (بدون مصاريف)', cbF(unit * kg / 1000));
+      h += kBox('داخل من ' + CB_K[kind] + ' (طن)', cbF(made), 'text-slate-800');
+      h += kBox('خرج (طن)', cbF(made - left), 'text-slate-700');
+      h += kBox('متبقي (طن)', cbF(left), 'text-emerald-700');
+      if (total > 0) {
+        const cost = tons * unit;
+        const ex = CB_SELL_E.reduce((a, k) => a + cbNum((document.getElementById('cb-sell-exp-' + k) || {}).value), 0);
+        const net = Math.round((total - cost - ex) * 100) / 100;
+        h += kBox('الإجمالي', cbF(total), 'text-slate-900');
+        h += kBox('مصاريف البيعة', cbF(ex), 'text-rose-700');
+        h += kBox(net > 0 ? 'ربح البيعة' : (net < 0 ? 'خسارة البيعة' : 'لا ربح ولا خسارة'), cbF(Math.abs(net)), net < 0 ? 'text-rose-700' : 'text-emerald-700');
+        h += kBox('هيتبقى بعدها (طن)', cbF(left - tons), (left - tons) < 0 ? 'text-rose-700' : 'text-sky-800');
+      }
+      sum.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${h}</div>`;
+    };
+
+    window.submitCoalSell = function(e) {
+      if (e) e.preventDefault();
+      if (getActiveCompany() !== 'wadi') return;
+      ensureCoalBookArrays();
+      const ships = state.currentUser.data.coalShips;
+      const salesArr = state.currentUser.data.coalSales;
+      const shipId = (document.getElementById('cb-sell-ship') || {}).value;
+      const s = ships.find(x => x.id === shipId);
+      if (!s) { showToast('سجل شحنة شرا الأول', 'error'); return; }
+      const kind = (document.getElementById('cb-sell-kind') || {}).value || 'coal';
+      const how = (document.getElementById('cb-sell-how') || {}).value || 'ton';
+      const isBag = how === 'bag';
+      const bags = isBag ? cbNum((document.getElementById('cb-sell-bags') || {}).value) : 0;
+      const kg = cbNum((document.getElementById('cb-sell-kg') || {}).value);
+      const bagPrice = cbNum((document.getElementById('cb-sell-bagprice') || {}).value);
+      const tons = isBag ? bags * kg / 1000 : cbNum((document.getElementById('cb-sell-tons') || {}).value);
+      const rate = isBag ? (tons > 0 ? bags * bagPrice / tons : 0) : cbNum((document.getElementById('cb-sell-rate') || {}).value);
+      if (tons <= 0 || rate <= 0) { showToast('اكتب الكمية والسعر', 'error'); return; }
+      const maxLeft = kind === 'coal' ? cbCalc(salesArr, s).left : cbRest(salesArr, s, kind);
+      if (tons > maxLeft + 0.001) { showToast('الكمية أكبر من المتبقي في المخزن (' + cbF(maxLeft) + ' طن)', 'error'); return; }
+      const exp = {};
+      CB_SELL_E.forEach(k => exp[k] = cbNum((document.getElementById('cb-sell-exp-' + k) || {}).value));
+      const paidRaw = String((document.getElementById('cb-sell-paid') || {}).value || '').trim();
+      const who = String((document.getElementById('cb-sell-who') || {}).value || '').trim();
+      const date = (document.getElementById('cb-sell-date') || {}).value || todayISO();
+      const sale = {
+        id: 'cbl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        ship: s.id, kind, who, bags, tons, rate,
+        paid: paidRaw === '' ? Number((tons * rate).toFixed(2)) : cbNum(paidRaw),
+        exp, date,
+        at: new Date().toISOString()
+      };
+      salesArr.unshift(sale);
+      window.cbPostSaleToMain(sale.id, true);
+      saveCurrentUser();
+      window.cbState.tab = 'sum';
+      renderCoalBookView();
+      refreshIcons();
+      showToast('تم تسجيل البيعة وترحيلها تلقائياً للعملاء والمبيعات والمخازن والمصروفات والأرباح ✓', 'success');
+    };
+
+    window.cbAdjustWeight = function(shipId) {
+      ensureCoalBookArrays();
+      const s = state.currentUser.data.coalShips.find(x => x.id === shipId);
+      const inp = document.getElementById('cb-adj-' + shipId);
+      if (!s || !inp || !String(inp.value || '').trim()) { showToast('اكتب الوزن الفعلي الأول', 'error'); return; }
+      const c = cbCalc(state.currentUser.data.coalSales, s);
+      const adj = c.sold + cbNum(inp.value) - (Number(s.tons) || 0);
+      if ((Number(s.tons) || 0) + adj <= 0) { showToast('اكتب وزن مظبوط', 'error'); return; }
+      s.adj = Number(adj.toFixed(3));
+      saveCurrentUser();
+      renderCoalBookView();
+      refreshIcons();
+      showToast('تم تعديل الوزن الفعلي للشحنة ✓', 'success');
+    };
+
+    window.cbRecordPayment = function(saleId, maxOwe) {
+      ensureCoalBookArrays();
+      const x = state.currentUser.data.coalSales.find(r => r.id === saleId);
+      const inp = document.getElementById('cb-pay-' + saleId);
+      if (!x || !inp) return;
+      const a = cbNum(inp.value);
+      if (a <= 0 || a > maxOwe + 0.01) { showToast('اكتب مبلغ مظبوط (الحد الأقصى ' + cbF(maxOwe) + ')', 'error'); return; }
+      x.paid = Number((cbPaid(x) + a).toFixed(2));
+      window.cbPostSaleToMain(x.id, true);
+      saveCurrentUser();
+      renderCoalBookView();
+      refreshIcons();
+      showToast('تم تسجيل الدفعة المتأخرة ✓', 'success');
+    };
+
+    window.cbAskDelete = function(type, id) {
+      window.cbState.pendingDelete = { type, id };
+      renderCoalBookView();
+      refreshIcons();
+    };
+    window.cbCancelDelete = function() {
+      window.cbState.pendingDelete = null;
+      renderCoalBookView();
+      refreshIcons();
+    };
+    window.cbConfirmDelete = function(type, id) {
+      ensureCoalBookArrays();
+      const d = state.currentUser.data;
+      if (type === 'ship') {
+        d.coalShips = d.coalShips.filter(x => x.id !== id);
+        d.warehouse = (d.warehouse || []).filter(w => w.linkedCoalShipId !== id);
+        d.suppliers = (d.suppliers || []).filter(s => s.linkedCoalShipId !== id);
+        d.expenses = (d.expenses || []).filter(ex => ex.linkedCoalShipId !== id);
+      } else if (type === 'sale') {
+        d.coalSales = d.coalSales.filter(x => x.id !== id);
+        d.warehouse = (d.warehouse || []).filter(w => w.linkedCoalSaleId !== id);
+        d.sales = (d.sales || []).filter(s => s.linkedCoalSaleId !== id);
+        d.clients = (d.clients || []).filter(c => c.linkedCoalSaleId !== id);
+        d.expenses = (d.expenses || []).filter(ex => ex.linkedCoalSaleId !== id);
+      }
+      else if (type === 'gen') d.coalGen = d.coalGen.filter(x => x.id !== id);
+      window.cbState.pendingDelete = null;
+      saveCurrentUser();
+      renderCoalBookView();
+      refreshIcons();
+      showToast('تم المسح من دفتر الفحم', 'info');
+    };
+
+    // ترحيل اختياري للشحنة إلى دفتر المخازن والموردين في وادى الريان
+    window.cbPostShipToMain = function(shipId) {
+      ensureCoalBookArrays();
+      const d = state.currentUser.data;
+      const s = d.coalShips.find(x => x.id === shipId);
+      if (!s) return;
+      const entityId = ensureProfileByName('supplierProfiles', s.name, 'EGP');
+      const totalCost = Number(((Number(s.price) || 0) + cbTot(cbExps(s))).toFixed(2));
+      const whData = {
+        linkedCoalShipId: s.id,
+        date: s.date || todayISO(),
+        item: (s.mat || 'فحم') + ' — ' + s.name,
+        moveType: 'in',
+        entityId,
+        actual: 0, added: Number(s.tons) || 0, out: 0,
+        weight: Number(s.tons) || 0, weightUnit: 'طن',
+        unitPrice: (Number(s.tons) || 0) > 0 ? Number((totalCost / Number(s.tons)).toFixed(2)) : 0,
+        notes: 'مُرحّل من دفتر الفحم (' + s.name + ')'
+      };
+      const wi = d.warehouse.findIndex(w => w.linkedCoalShipId === s.id);
+      if (wi >= 0) d.warehouse[wi] = Object.assign({}, d.warehouse[wi], whData);
+      else d.warehouse.unshift(Object.assign({ id: 'wh_cb_' + s.id }, whData));
+
+      const spData = {
+        linkedCoalShipId: s.id,
+        entityId,
+        date: s.date || todayISO(),
+        desc: `دفتر الفحم: ${s.name} (${cbF(s.raw)} طن خام → ${cbF(s.tons)} طن صافي)`,
+        item: s.mat || 'فحم',
+        weight: Number(s.raw) || 0, weightUnit: 'طن',
+        unitWeightPrice: (Number(s.raw) || 0) > 0 ? Number(((Number(s.price) || 0) / Number(s.raw)).toFixed(2)) : 0,
+        amountDue: Number(s.price) || 0,
+        advancePayment: 0,
+        payments: [],
+        notes: 'مصاريف الشرا والفرز: ' + cbF(cbTot(cbExps(s)))
+      };
+      const si = d.suppliers.findIndex(x => x.linkedCoalShipId === s.id);
+      if (si >= 0) d.suppliers[si] = Object.assign({}, d.suppliers[si], spData);
+      else d.suppliers.unshift(Object.assign({ id: 'sp_cb_' + s.id }, spData));
+
+      // 3) مصاريف الشرا والفرز -> دفتر المصروفات (بدون تكرار)
+      d.expenses = (d.expenses || []).filter(ex => ex.linkedCoalShipId !== s.id);
+      const buyExpMap = { farz: 'تشغيل وفرز', naql: 'نقل ومشال', omal: 'عمال ومرتبات', shakayer: 'تعبئة وشكاير', other: 'مصروفات عمومية' };
+      Object.entries(cbExps(s)).forEach(([ek, amt]) => {
+        const val = Number(amt) || 0;
+        if (val <= 0) return;
+        const cat = buyExpMap[ek] || 'مصروفات عمومية';
+        if (!Array.isArray(d.expenseCategories)) d.expenseCategories = DEFAULT_EXPENSE_CATEGORIES.slice();
+        if (!d.expenseCategories.includes(cat)) d.expenseCategories.push(cat);
+        d.expenses.unshift({
+          id: 'exp_cb_s_' + s.id + '_' + ek,
+          linkedCoalShipId: s.id,
+          date: s.date || todayISO(),
+          category: cat,
+          amount: Number(val.toFixed(2)),
+          desc: `مصاريف شرا (${CB_E[ek] || ek}) — ${s.name}`,
+          notes: 'مُرحّل تلقائياً من دفتر الفحم'
+        });
+      });
+
+      s.postedToMain = true;
+      if (arguments[1] !== true) {
+        saveCurrentUser();
+        renderCoalBookView();
+        refreshIcons();
+        showToast('تم ترحيل الشحنة والمصاريف إلى المخازن والموردين والمصروفات والأرباح ✓', 'success');
+      }
+    };
+
+    // ترحيل تلقائي لعملية البيع من دفتر الفحم إلى: العملاء + المبيعات + المخازن (خرج) + المصروفات
+    window.cbPostSaleToMain = function(saleId, silent) {
+      ensureCoalBookArrays();
+      const d = state.currentUser.data;
+      const x = d.coalSales.find(r => r.id === saleId);
+      if (!x) return;
+      const s = d.coalShips.find(r => r.id === x.ship);
+      const shipName = s ? s.name : 'شحنة فحم';
+      const clientName = x.who || ('عميل — ' + shipName);
+      const entityId = ensureProfileByName('clientProfiles', clientName, 'EGP');
+      const totalAmt = Number(((Number(x.tons) || 0) * (Number(x.rate) || 0)).toFixed(2));
+      const paidAmt = Number(cbPaid(x).toFixed(2));
+      const itemLbl = CB_K[x.kind || 'coal'] || 'فحم';
+      const date = x.date || todayISO();
+
+      // 1) المخازن (خرج)
+      const whData = {
+        linkedCoalSaleId: x.id,
+        date,
+        item: itemLbl + ' — ' + shipName,
+        moveType: 'out',
+        entityId,
+        actual: 0, added: 0, out: Number(x.tons) || 0,
+        weight: Number(x.tons) || 0, weightUnit: 'طن',
+        unitPrice: Number(x.rate) || 0,
+        notes: 'مُرحّل تلقائياً من بيع دفتر الفحم (' + clientName + ')'
+      };
+      const wi = d.warehouse.findIndex(w => w.linkedCoalSaleId === x.id);
+      if (wi >= 0) d.warehouse[wi] = Object.assign({}, d.warehouse[wi], whData);
+      else d.warehouse.unshift(Object.assign({ id: 'wh_cbl_' + x.id }, whData));
+
+      // 2) المبيعات
+      const slData = {
+        linkedCoalSaleId: x.id,
+        saleType: x.bags ? 'bag' : 'container',
+        date, entityId,
+        item: itemLbl,
+        weight: Number(x.tons) || 0, weightUnit: 'طن',
+        unitPrice: Number(x.rate) || 0,
+        bagCount: Number(x.bags) || 0,
+        amountDue: totalAmt,
+        currency: 'EGP',
+        payments: paidAmt > 0 ? [{ amount: paidAmt, date, note: 'تحصيل مسجل بدفتر الفحم' }] : [],
+        notes: 'مُرحّل تلقائياً من دفتر الفحم (' + shipName + ')'
+      };
+      const sli = d.sales.findIndex(r => r.linkedCoalSaleId === x.id);
+      if (sli >= 0) d.sales[sli] = Object.assign({}, d.sales[sli], slData);
+      else d.sales.unshift(Object.assign({ id: 'sl_cbl_' + x.id }, slData));
+
+      // 3) حساب العميل
+      const clData = {
+        linkedCoalSaleId: x.id,
+        entityId, date,
+        desc: `بيع دفتر الفحم: ${itemLbl} — ${shipName} (${cbF(x.tons)} طن${x.bags ? ' / ' + x.bags + ' شيكارة' : ''})`,
+        item: itemLbl,
+        weight: Number(x.tons) || 0, weightUnit: 'طن',
+        unitWeightPrice: Number(x.rate) || 0,
+        amountDue: totalAmt,
+        advancePayment: 0,
+        payments: paidAmt > 0 ? [{ amount: paidAmt, date, note: 'تحصيل مسجل بدفتر الفحم' }] : [],
+        notes: 'مُرحّل تلقائياً من دفتر الفحم'
+      };
+      const cli = d.clients.findIndex(r => r.linkedCoalSaleId === x.id);
+      if (cli >= 0) d.clients[cli] = Object.assign({}, d.clients[cli], clData);
+      else d.clients.unshift(Object.assign({ id: 'cl_cbl_' + x.id }, clData));
+
+      // 4) مصاريف البيعة -> دفتر المصروفات
+      d.expenses = (d.expenses || []).filter(ex => ex.linkedCoalSaleId !== x.id);
+      const sellExpMap = { shakayer: 'تعبئة وشكاير', omal: 'عمال ومرتبات', naql: 'نقل ومشال', kahraba: 'كهرباء ومرافق', other: 'مصروفات عمومية' };
+      Object.entries(cbExps(x)).forEach(([ek, amt]) => {
+        const val = Number(amt) || 0;
+        if (val <= 0) return;
+        const cat = sellExpMap[ek] || 'مصروفات عمومية';
+        if (!Array.isArray(d.expenseCategories)) d.expenseCategories = DEFAULT_EXPENSE_CATEGORIES.slice();
+        if (!d.expenseCategories.includes(cat)) d.expenseCategories.push(cat);
+        d.expenses.unshift({
+          id: 'exp_cb_l_' + x.id + '_' + ek,
+          linkedCoalSaleId: x.id,
+          date,
+          category: cat,
+          amount: Number(val.toFixed(2)),
+          desc: `مصاريف بيع (${CB_E[ek] || ek}) — ${clientName}`,
+          notes: 'مُرحّل تلقائياً من دفتر الفحم (' + shipName + ')'
+        });
+      });
+
+      x.postedToMain = true;
+      if (!silent) {
+        saveCurrentUser();
+        renderCoalBookView();
+        refreshIcons();
+        showToast('تم ترحيل البيعة والمصاريف للعملاء والمبيعات والمخازن والأرباح ✓', 'success');
+      }
+    };
+
+    function renderCoalBookView() {
+      const box = document.getElementById('coalbook-view');
+      if (!box) return;
+      if (getActiveCompany() !== 'wadi') {
+        box.innerHTML = `<div class="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center font-bold text-amber-900">دفتر الفحم متاح داخل شركة وادى الريان فقط.</div>`;
+        return;
+      }
+      ensureCoalBookArrays();
+      const d = state.currentUser.data;
+      const ships = d.coalShips.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+      const salesArr = d.coalSales.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+      const gen = d.coalGen.slice();
+      const t = window.cbState.tab;
+
+      const navBtns = [['sum','الملخص'],['buy','شرا'],['sell','بيع'],['exp','مصروف'],['stock','الشحنات']].map(([k, lbl]) =>
+        `<button type="button" onclick="setCoalBookTab('${k}')" class="flex-1 min-w-[68px] px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${t===k ? 'bg-[#b8420f] text-white border-[#b8420f] shadow-sm' : 'bg-white text-slate-800 border-slate-200 hover:border-[#b8420f]/50'}">${lbl}</button>`
+      ).join('');
+
+      const headerBar = `
+        <div class="rounded-2xl bg-gradient-to-l from-[#b8420f] to-[#7c2d12] text-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-lg font-extrabold flex items-center gap-2"><span>🔥 دفتر الفحم — وادى الريان</span></h3>
+            <p class="text-[11px] text-orange-100">حاسبة صافي ربح الشحنة (شرا • فرز • بيع • مصاريف • مخزون الفحم والسن والضرس والتراب)</p>
+          </div>
+          <span class="text-xs font-bold px-3 py-1 rounded-full bg-white/15 border border-white/25">${ships.length} شحنة • ${salesArr.length} بيعة</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">${navBtns}</div>`;
+
+      const stat = (lbl, val, cls) => `<div class="rounded-xl border border-slate-200 bg-white p-3 text-center"><span class="block text-[11px] font-bold text-slate-500">${lbl}</span><b class="block text-base sm:text-lg font-extrabold mt-0.5 ${cls||'text-slate-900'}" dir="ltr">${val}</b></div>`;
+
+      let body = '';
+
+      if (t === 'sum') {
+        const all = ships.map(s => cbCalc(salesArr, s));
+        const g = cbAdd(gen, x => x.amount);
+        const gross = cbAdd(all, c => c.profit);
+        const netAll = gross - g;
+        const inn = cbAdd(salesArr, cbPaid);
+        const oweAll = cbAdd(salesArr, x => (Number(x.tons) || 0) * (Number(x.rate) || 0) - cbPaid(x));
+        const buy = cbAdd(ships, s => s.price);
+        const ex = {};
+        Object.keys(CB_E).forEach(k => ex[k] = cbAdd([...ships, ...salesArr], x => cbExps(x)[k] || 0) + cbAdd(gen.filter(x => x.cat === k), x => x.amount));
+        const buyRows = ships.map(s => `<tr class="border-b border-slate-200"><td class="p-2">${esc(s.date||'')}</td><td class="p-2 font-bold">${esc(s.name)}${s.mat?' ('+esc(s.mat)+')':''}</td><td class="p-2" dir="ltr">${s.raw?cbF(s.raw):''}</td><td class="p-2" dir="ltr">${s.raw?cbF(s.price/s.raw):''}</td><td class="p-2 font-bold" dir="ltr">${cbF(s.price)}</td></tr>`).join('')
+          + `<tr class="bg-slate-100 font-extrabold"><td class="p-2" colspan="2">الإجمالي</td><td class="p-2" dir="ltr">${cbF(cbAdd(ships,s=>s.raw||0))}</td><td class="p-2"></td><td class="p-2" dir="ltr">${cbF(buy)}</td></tr>`;
+        const sellRows = salesArr.map(x => `<tr class="border-b border-slate-200"><td class="p-2">${esc(x.date||'')}</td><td class="p-2 font-bold">${esc(CB_K[x.kind||'coal'])}</td><td class="p-2" dir="ltr">${cbF(x.tons)}</td><td class="p-2" dir="ltr">${x.bags?cbF(x.bags):''}</td><td class="p-2" dir="ltr">${cbF(x.rate)}</td><td class="p-2 font-bold" dir="ltr">${cbF(x.tons*x.rate)}</td></tr>`).join('')
+          + Object.keys(CB_K).map(k => { const a = salesArr.filter(x => (x.kind || 'coal') === k); return `<tr class="bg-orange-50/70 font-bold text-slate-800 border-b border-orange-100"><td class="p-2">إجمالي</td><td class="p-2">${CB_K[k]}</td><td class="p-2" dir="ltr">${cbF(cbAdd(a,x=>x.tons))}</td><td class="p-2" dir="ltr">${cbF(cbAdd(a,x=>x.bags||0))}</td><td class="p-2"></td><td class="p-2" dir="ltr">${cbF(cbAdd(a,x=>x.tons*x.rate))}</td></tr>`; }).join('')
+          + `<tr class="bg-slate-100 font-extrabold"><td class="p-2" colspan="2">كل البيع</td><td class="p-2" dir="ltr">${cbF(cbAdd(salesArr,x=>x.tons))}</td><td class="p-2" dir="ltr">${cbF(cbAdd(salesArr,x=>x.bags||0))}</td><td class="p-2"></td><td class="p-2" dir="ltr">${cbF(cbAdd(salesArr,x=>x.tons*x.rate))}</td></tr>`;
+
+        body = `
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            ${stat('صافي الربح الإجمالي', cbF(netAll), netAll < 0 ? 'text-rose-700' : 'text-emerald-700')}
+            ${stat('قبضت (محصّل)', cbF(inn), 'text-sky-800')}
+            ${stat('لسه ليك برا (متأخر)', cbF(oweAll), oweAll > 0 ? 'text-rose-700' : 'text-emerald-700')}
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <h4 class="font-extrabold text-[#b8420f] text-sm">الفلوس راحت وجت</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              ${stat('دفعت في الشرا', cbF(buy))}
+              ${Object.keys(CB_E).map(k => stat(CB_E[k], cbF(ex[k]))).join('')}
+              ${stat('الداخل ناقص الخارج', cbF(inn - buy - cbTot(ex)), (inn - buy - cbTot(ex)) < 0 ? 'text-rose-700' : 'text-emerald-700')}
+            </div>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+            <h4 class="font-extrabold text-[#b8420f] text-sm">المخزن الحالي</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              ${stat('فحم', cbF(cbAdd(all, x => x.left)) + ' طن')}
+              ${CB_BY.map(k => stat(CB_K[k], cbF(cbAdd(ships, s => cbRest(salesArr, s, k))) + ' طن')).join('')}
+              ${stat('تكلفة اللي في المخزن', cbF(cbAdd(all, x => x.value)), 'text-[#b8420f]')}
+            </div>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
+            <h4 class="font-extrabold text-[#b8420f] text-sm mb-2">اللي اشتريته</h4>
+            <table class="w-full text-xs text-center border-collapse"><thead><tr class="bg-slate-800 text-white"><th class="p-2">التاريخ</th><th class="p-2">الشحنة</th><th class="p-2">طن</th><th class="p-2">سعر الطن</th><th class="p-2">بكام</th></tr></thead><tbody>${buyRows}</tbody></table>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
+            <h4 class="font-extrabold text-[#b8420f] text-sm mb-2">اللي بعته</h4>
+            <table class="w-full text-xs text-center border-collapse"><thead><tr class="bg-[#b8420f] text-white"><th class="p-2">التاريخ</th><th class="p-2">الصنف</th><th class="p-2">طن</th><th class="p-2">شكاير</th><th class="p-2">سعر الطن</th><th class="p-2">بكام</th></tr></thead><tbody>${sellRows}</tbody></table>
+          </div>`;
+      } else if (t === 'buy') {
+        body = `
+          <form onsubmit="submitCoalBuy(event)" class="rounded-2xl border border-orange-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
+            <h4 class="text-base font-extrabold text-[#b8420f]">تسجيل شحنة شرا جديدة</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <label class="block text-xs font-bold text-slate-700">التاريخ<input id="cb-buy-date" type="date" value="${todayISO()}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">اسم الشحنة أو المورد<input id="cb-buy-name" required placeholder="مثال: كامل الشريف - نقلة 1" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">اشتريت إيه؟<select id="cb-buy-mat" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"><option value="فحم">فحم</option><option value="خشب">خشب</option></select></label>
+              <label class="block text-xs font-bold text-slate-700">اشتريت كام طن؟<input id="cb-buy-raw" type="number" step="0.001" required oninput="recalcCoalBuyLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">سعر الطن<input id="cb-buy-unit" type="number" step="0.01" required oninput="recalcCoalBuyLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+            </div>
+            <h5 class="text-xs font-extrabold text-slate-800 pt-2 border-t border-slate-100">المصاريف لحد ما يبقى جاهز</h5>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              ${CB_BUY_E.map(k => `<label class="block text-xs font-bold text-slate-600">مصاريف ${CB_E[k]}<input id="cb-buy-exp-${k}" type="number" step="0.01" oninput="recalcCoalBuyLive()" value="0" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm"></label>`).join('')}
+            </div>
+            <h5 class="text-xs font-extrabold text-slate-800 pt-2 border-t border-slate-100">طلع منها بالطن</h5>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <label class="block text-xs font-bold text-slate-700">فحم صافي<input id="cb-buy-out-coal" type="number" step="0.001" required oninput="recalcCoalBuyLive()" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              ${CB_BY.map(k => `<label class="block text-xs font-bold text-slate-600">${CB_K[k]}<input id="cb-buy-out-${k}" type="number" step="0.001" oninput="recalcCoalBuyLive()" value="0" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm"></label>`).join('')}
+              <label class="block text-xs font-bold text-slate-600">حجر<input id="cb-buy-stone" type="number" step="0.001" value="0" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm"></label>
+            </div>
+            <div id="cb-buy-live" class="text-sm font-extrabold text-[#b8420f] min-h-[1.5em]"></div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#b8420f] hover:bg-[#9a3412] text-white font-extrabold text-sm shadow-sm">سجل الشرا</button>
+          </form>`;
+      } else if (t === 'sell') {
+        const shipOpts = ships.map(s => `<option value="${s.id}">${esc(s.name)} (فحم ${cbF(cbCalc(salesArr, s).left)} طن)</option>`).join('');
+        body = ships.length ? `
+          <form onsubmit="submitCoalSell(event)" class="rounded-2xl border border-orange-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
+            <h4 class="text-base font-extrabold text-[#b8420f]">تسجيل بيعة جديدة وحساب ربحها لحظياً</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label class="block text-xs font-bold text-slate-700">من أنهي شحنة؟<select id="cb-sell-ship" onchange="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">${shipOpts}</select></label>
+              <label class="block text-xs font-bold text-slate-700">بتبيع إيه؟<select id="cb-sell-kind" onchange="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">${Object.entries(CB_K).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+              <label class="block text-xs font-bold text-slate-700">بتبيع إزاي؟<select id="cb-sell-how" onchange="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"><option value="ton">بالطن (حاوية أو سايب)</option><option value="bag">بالشكاير</option></select></label>
+            </div>
+            <div id="cb-sell-ton-box" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="block text-xs font-bold text-slate-700">كام طن؟<input id="cb-sell-tons" type="number" step="0.001" oninput="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">سعر الطن<input id="cb-sell-rate" type="number" step="0.01" oninput="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+            </div>
+            <div id="cb-sell-bag-box" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label class="block text-xs font-bold text-slate-700">كام شيكارة؟<input id="cb-sell-bags" type="number" step="1" oninput="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">الشيكارة كام كيلو؟<input id="cb-sell-kg" type="number" step="0.1" value="40" oninput="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">سعر الشيكارة<input id="cb-sell-bagprice" type="number" step="0.01" oninput="recalcCoalSellLive()" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+            </div>
+            <div id="cb-sell-live" class="p-3 rounded-xl bg-orange-50/70 border border-orange-200"></div>
+            <h5 class="text-xs font-extrabold text-slate-800 pt-2 border-t border-slate-100">مصاريف البيعة</h5>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              ${CB_SELL_E.map(k => `<label class="block text-xs font-bold text-slate-600">مصاريف ${CB_E[k]}<input id="cb-sell-exp-${k}" type="number" step="0.01" oninput="recalcCoalSellLive()" value="0" class="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm"></label>`).join('')}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+              <label class="block text-xs font-bold text-slate-700">قبضت كام؟ (فاضية يعني كله)<input id="cb-sell-paid" type="number" step="0.01" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">اسم الزبون<input id="cb-sell-who" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+              <label class="block text-xs font-bold text-slate-700">التاريخ<input id="cb-sell-date" type="date" value="${todayISO()}" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#b8420f] hover:bg-[#9a3412] text-white font-extrabold text-sm shadow-sm">سجل البيع</button>
+          </form>` : `<div class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">لسه مفيش شحنات — سجل أول شحنة شرا الأول من تبويب <strong>"شرا"</strong>.</div>`;
+      } else if (t === 'exp') {
+        const pick = window.cbState.pickShip;
+        const mine = ships.filter(s => !pick || s.id === pick);
+        const groups = [
+          ['الشرا والفرز', mine.map(s => [s, s])],
+          ['البيع', salesArr.map(x => [x, mine.find(s => s.id === x.ship)]).filter(a => a[1])]
+        ];
+        let allSum = 0;
+        const groupCards = groups.map(([title, list]) => {
+          let gTot = 0;
+          const catStats = Object.keys(CB_E).map(k => {
+            const n = cbAdd(list, a => cbExps(a[0])[k] || 0);
+            if (!n) return '';
+            gTot += n;
+            return stat(CB_E[k], cbF(n));
+          }).join('');
+          allSum += gTot;
+          const details = list.map(([x, s]) => {
+            const es = Object.entries(cbExps(x)).filter(a => Number(a[1]) > 0);
+            if (!es.length) return '';
+            return `<div class="text-xs text-slate-700 border-b border-slate-100 py-1.5">${esc(s.name)} | ${esc(x.date||'')}${x.kind ? ' | بيع ' + CB_K[x.kind] : ''}: <strong>${es.map(([k,n])=>CB_E[k]+' '+cbF(n)).join('، ')}</strong></div>`;
+          }).join('');
+          return `<div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
+            <h4 class="font-extrabold text-[#b8420f] text-sm">مصاريف ${title}</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${catStats}${stat('الإجمالي', cbF(gTot), 'text-[#b8420f]')}</div>
+            ${details ? `<div class="pt-2 border-t border-slate-100">${details}</div>` : ''}
+          </div>`;
+        }).join('');
+        body = `
+          <div class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+            <label class="block text-xs font-bold text-slate-700">مصاريف أنهي شحنة؟
+              <select onchange="setCoalExpFilter(this.value)" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+                <option value="">كل الشحنات</option>
+                ${ships.map(s => `<option value="${s.id}" ${pick===s.id?'selected':''}>${esc(s.name)} ${esc(s.date||'')}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          ${groupCards}
+          ${stat('كل المصاريف', cbF(allSum), 'text-[#b8420f]')}`;
+      } else {
+        // stock: الشحنات
+        body = ships.length ? ships.map(s => {
+          const c = cbCalc(salesArr, s);
+          const waste = (Number(s.raw)||0) - (Number(s.tons)||0) - cbAdd(CB_BY, k => s[k]||0) - (Number(s.stone)||0);
+          const mine = salesArr.filter(x => x.ship === s.id);
+          const isDelShip = window.cbState.pendingDelete && window.cbState.pendingDelete.type === 'ship' && window.cbState.pendingDelete.id === s.id;
+          const byRows = CB_BY.map(k => `<tr class="border-b border-slate-200"><td class="p-2 font-bold">${CB_K[k]}</td><td class="p-2" dir="ltr">${cbF(s[k]||0)}</td><td class="p-2" dir="ltr">${cbF((s[k]||0)-cbRest(salesArr,s,k))}</td><td class="p-2 font-bold" dir="ltr">${cbF(cbRest(salesArr,s,k))}</td></tr>`).join('');
+          const kindBreak = Object.keys(CB_K).map(k => {
+            const x = c.it[k];
+            if (x.sold <= 0) return '';
+            return `<div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+              <div class="text-xs font-extrabold text-[#b8420f] mb-1.5">حساب ال${CB_K[k]}</div>
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center text-xs">
+                <div><span class="block text-[10px] text-slate-500">اتباع (طن)</span><b>${cbF(x.sold)}</b></div>
+                <div><span class="block text-[10px] text-slate-500">اتباع بـ</span><b>${cbF(x.rev)}</b></div>
+                <div><span class="block text-[10px] text-slate-500">مصاريف بيعه</span><b>${cbF(x.se)}</b></div>
+                <div><span class="block text-[10px] text-slate-500">تكلفته</span><b>${cbF(x.sold*x.cost)}</b></div>
+                <div><span class="block text-[10px] text-slate-500">${x.profit<0?'خسارة':'ربح'}</span><b class="${x.profit<0?'text-rose-700':'text-emerald-700'}">${cbF(Math.abs(x.profit))}</b></div>
+              </div>
+            </div>`;
+          }).join('');
+          const salesList = mine.map(x => {
+            const owe = (Number(x.tons)||0)*(Number(x.rate)||0) - cbPaid(x);
+            const isDelSale = window.cbState.pendingDelete && window.cbState.pendingDelete.type === 'sale' && window.cbState.pendingDelete.id === x.id;
+            return `<div class="rounded-xl border border-orange-200 bg-orange-50/40 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs">
+                <div class="font-extrabold text-slate-900">${esc(x.date||'')} — ${esc(x.who||'عميل')} — ${CB_K[x.kind||'coal']} ${cbF(x.tons)} طن${x.bags?' ('+x.bags+' شيكارة)':''}</div>
+                <div class="text-slate-600 mt-0.5">الإجمالي: <strong>${cbF(x.tons*x.rate)}</strong> | المدفوع: <strong>${cbF(cbPaid(x))}</strong>${owe>0 ? ` | <strong class="text-rose-700">ليك عنده: ${cbF(owe)}</strong>` : ' | <strong class="text-emerald-700">خالص ✓</strong>'}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${owe>0 ? `<input id="cb-pay-${x.id}" type="number" step="0.01" placeholder="المبلغ" class="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs bg-white"><button type="button" onclick="cbRecordPayment('${x.id}',${owe})" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold">سجل الدفعة</button>` : ''}
+                ${isDelSale
+                  ? `<button type="button" onclick="cbConfirmDelete('sale','${x.id}')" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">دوس تاني للمسح</button><button type="button" onclick="cbCancelDelete()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                  : `<button type="button" onclick="cbAskDelete('sale','${x.id}')" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">امسح</button>`}
+              </div>
+            </div>`;
+          }).join('');
+          const ks = Object.keys(CB_K);
+          return `<div class="rounded-2xl border-2 border-orange-200 bg-white p-4 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+              <div>
+                <h4 class="text-base font-extrabold text-[#b8420f]">${esc(s.name)} <span class="text-xs text-slate-500 font-bold">${esc(s.date||'')}</span></h4>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="cbPostShipToMain('${s.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${s.postedToMain?'bg-emerald-600 text-white':'bg-sky-700 text-white hover:bg-sky-800'}">${s.postedToMain?'مُرحّلة للمخازن ✓':'ترحيل للمخازن والموردين'}</button>
+                ${!mine.length ? (isDelShip
+                  ? `<button type="button" onclick="cbConfirmDelete('ship','${s.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">دوس تاني للمسح</button><button type="button" onclick="cbCancelDelete()" class="px-2 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>`
+                  : `<button type="button" onclick="cbAskDelete('ship','${s.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">حذف الشحنة</button>`) : ''}
+              </div>
+            </div>
+            ${s.raw ? `<div class="grid grid-cols-3 gap-2">${stat('اشتريت '+(s.mat||''), cbF(s.raw)+' طن')}${stat('حجر', cbF(s.stone||0)+' طن')}${stat('هالك', cbF(waste)+' طن', 'text-amber-700')}</div>` : ''}
+            <table class="w-full text-xs text-center border-collapse">
+              <thead><tr class="bg-slate-800 text-white"><th class="p-2">الصنف</th><th class="p-2">داخل</th><th class="p-2">خرج</th><th class="p-2">متبقي</th></tr></thead>
+              <tbody>
+                <tr class="border-b border-slate-200"><td class="p-2 font-bold">فحم</td><td class="p-2" dir="ltr">${cbF((Number(s.tons)||0)+(Number(s.adj)||0))}</td><td class="p-2" dir="ltr">${cbF(c.sold)}</td><td class="p-2 font-bold" dir="ltr">${cbF(c.left)}</td></tr>
+                ${byRows}
+              </tbody>
+            </table>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              ${stat('تمن الشرا', cbF(s.price))}
+              ${stat('مصاريف الشرا والفرز', cbF(cbTot(cbExps(s))))}
+              ${stat('الطن واقف عليك بـ', cbF(c.cost), 'text-[#b8420f]')}
+            </div>
+            ${kindBreak}
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100">
+              ${stat('اتباع كله بـ', cbF(cbAdd(ks, k => c.it[k].rev)))}
+              ${stat('مصاريف البيع', cbF(cbAdd(ks, k => c.it[k].se)))}
+              ${stat('من السن والضرس والتراب', cbF(cbAdd(CB_BY, k => c.it[k].profit)))}
+              ${stat(c.profit<0?'إجمالي الخسارة':'إجمالي الربح', cbF(Math.abs(c.profit)), c.profit<0?'text-rose-700':'text-emerald-700')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+              <input id="cb-adj-${s.id}" type="number" step="0.001" placeholder="وزنت؟ اكتب الفحم الباقي الفعلي" class="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs">
+              <button type="button" onclick="cbAdjustWeight('${s.id}')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-bold">عدّل الوزن</button>
+            </div>
+            ${salesList ? `<div class="space-y-2 pt-2 border-t border-slate-100"><h5 class="text-xs font-extrabold text-slate-700">مبيعات الشحنة:</h5>${salesList}</div>` : ''}
+          </div>`;
+        }).join('') : `<div class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">لسه مفيش شحنات — سجل أول واحدة من تبويب <strong>"شرا"</strong>.</div>`;
+      }
+
+      box.innerHTML = headerBar + body;
+      if (t === 'sell' && ships.length) setTimeout(() => window.recalcCoalSellLive(), 0);
+    }
+
+    // Main Render
+    function renderApp() {
       const isHome = state.activeTab === 'home';
       const isFin = state.activeTab === 'finance';
       const isJournal = state.activeTab === 'journal';
+      if (state.activeTab === 'coalBook' && getActiveCompany() !== 'wadi') {
+        state.activeTab = 'home';
+      }
+      const isSheets = state.activeTab === 'sheets';
+      const isCoalBook = state.activeTab === 'coalBook';
       document.body.classList.toggle('tab-home', isHome);
       document.body.classList.toggle('tab-fin', isFin);
       document.body.classList.toggle('tab-journal', isJournal);
+      document.body.classList.toggle('tab-sheets', isSheets);
+      document.body.classList.toggle('tab-coalbook', isCoalBook);
       document.getElementById('home-view').classList.toggle('hidden', !isHome);
       document.getElementById('back-bar').classList.toggle('hidden', isHome);
       document.getElementById('header-home-btn').classList.toggle('hidden', isHome);
       document.getElementById('fin-view').classList.toggle('hidden', !isFin);
       document.getElementById('journal-view').classList.toggle('hidden', !isJournal);
+      const sv = document.getElementById('sheets-view');
+      if (sv) sv.classList.toggle('hidden', !isSheets);
+      const cbv = document.getElementById('coalbook-view');
+      if (cbv) cbv.classList.toggle('hidden', !isCoalBook);
 
       if (!isHome && PAGE_META[state.activeTab]) {
         const meta = PAGE_META[state.activeTab];
-        document.getElementById('page-title-text').textContent = meta.title;
+        const compLabel = getActiveCompany() === 'rowad' ? ' — شركة الرواد' : ' — شركة وادى الريان';
+        document.getElementById('page-title-text').textContent = meta.title + compLabel;
         document.getElementById('page-subtitle-text').textContent = meta.sub;
         document.getElementById('page-title-icon').innerHTML = `<i data-lucide="${meta.icon}" class="w-5 h-5"></i>`;
       }
 
       if (isHome) {
         renderHomeHub();
+        refreshIcons();
+        return;
+      }
+
+      if (isSheets) {
+        ['workers-legend', 'warehouse-legend', 'charcoal-playlist-box', 'expense-playlist-box', 'sales-filter-bar', 'balance-box', 'entity-bar'].forEach(id => {
+          const el = document.getElementById(id); if (el) el.classList.add('hidden');
+        });
+        renderExcelSheetsView();
+        refreshIcons();
+        return;
+      }
+
+      if (isCoalBook) {
+        ['workers-legend', 'warehouse-legend', 'charcoal-playlist-box', 'expense-playlist-box', 'sales-filter-bar', 'balance-box', 'entity-bar'].forEach(id => {
+          const el = document.getElementById(id); if (el) el.classList.add('hidden');
+        });
+        renderCoalBookView();
         refreshIcons();
         return;
       }
