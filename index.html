@@ -3672,6 +3672,78 @@
       showToast(`تم حذف "${name}" ${deleteRows ? 'وصفوفه' : 'من التبويبات'} ✓`, 'info');
     };
 
+    // تحويل عميل/مورد كامل بكل عملياته دفعة واحدة بين العملاء والموردين
+    window.transferSheetEntity = function(fromType, entityName) {
+      ensureSheetArrays();
+      const name = String(entityName || '').trim();
+      if (!name) return;
+      const d = state.currentUser.data;
+      if (fromType === 'clients') {
+        const toMove = d.excelClients.filter(x => x.clientName === name);
+        d.excelClients = d.excelClients.filter(x => x.clientName !== name);
+        d.excelClientNames = d.excelClientNames.filter(n => n !== name);
+        if (!d.excelSupplierNames.includes(name)) d.excelSupplierNames.push(name);
+        const bagKg = 40;
+        toMove.forEach((r, idx) => {
+          const qtyTons = Number(r.qty) || 0;
+          const total = Number(((qtyTons * (Number(r.price) || 0)) || Number(r.total) || 0).toFixed(2));
+          const bags = qtyTons > 0 ? Math.max(1, Math.round((qtyTons * 1000) / bagKg)) : 1;
+          const tonPrice = Number(r.price) || (qtyTons > 0 ? Number((total / qtyTons).toFixed(2)) : total);
+          const pricePerBag = bags > 0 ? Number((total / bags).toFixed(2)) : Number((tonPrice * (bagKg / 1000)).toFixed(2));
+          const ps = shGetPayments(r).map(p => ({ ...p }));
+          const paid = ps.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+          d.excelSuppliers.push({
+            id: 'exs_tr_' + Date.now().toString(36) + '_' + idx + '_' + Math.random().toString(36).slice(2, 4),
+            serial: r.serial || (idx + 1),
+            supplierName: name,
+            date: r.date || todayISO(),
+            item: r.item || 'فحم',
+            tonPrice, bags, qtyUnit: r.qtyUnit || 'شكارة', bagWeightKg: bagKg,
+            price: pricePerBag, total, paid: Number(paid.toFixed(2)), payments: ps,
+            notes: r.notes || '', currency: r.currency || 'EGP', posted: false
+          });
+        });
+        window.sheetState.selectedClient = '__all__';
+        window.sheetState.selectedSupplier = name;
+        window.sheetState.subTab = 'suppliers';
+        state.activeTab = 'suppliers';
+        saveCurrentUser();
+        renderApp();
+        showToast(`تم نقل "${name}" بكل عملياته (${toMove.length}) إلى الموردين ✓`, 'success');
+      } else {
+        const toMove = d.excelSuppliers.filter(x => x.supplierName === name);
+        d.excelSuppliers = d.excelSuppliers.filter(x => x.supplierName !== name);
+        d.excelSupplierNames = d.excelSupplierNames.filter(n => n !== name);
+        if (!d.excelClientNames.includes(name)) d.excelClientNames.push(name);
+        toMove.forEach((r, idx) => {
+          const bagKg = Number(r.bagWeightKg) || 40;
+          const unit = r.qtyUnit || 'شكارة';
+          const qtyTons = unit === 'طن' ? (Number(r.bags) || 0) : (unit === 'كيلو' ? (Number(r.bags) || 0) / 1000 : ((Number(r.bags) || 0) * bagKg) / 1000);
+          const total = shRowTotal('suppliers', r);
+          const price = Number(r.tonPrice) || (qtyTons > 0 ? Number((total / qtyTons).toFixed(2)) : total);
+          const ps = shGetPayments(r).map(p => ({ ...p }));
+          const paid = ps.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+          d.excelClients.push({
+            id: 'exc_tr_' + Date.now().toString(36) + '_' + idx + '_' + Math.random().toString(36).slice(2, 4),
+            serial: r.serial || (idx + 1),
+            clientName: name,
+            date: r.date || todayISO(),
+            item: r.item || 'فحم',
+            qty: Number(qtyTons.toFixed(3)) || 1, qtyUnit: 'طن',
+            price, total, paid: Number(paid.toFixed(2)), payments: ps,
+            notes: r.notes || '', currency: r.currency || '$', posted: false
+          });
+        });
+        window.sheetState.selectedSupplier = '__all__';
+        window.sheetState.selectedClient = name;
+        window.sheetState.subTab = 'clients';
+        state.activeTab = 'clients';
+        saveCurrentUser();
+        renderApp();
+        showToast(`تم نقل "${name}" بكل عملياته (${toMove.length}) إلى العملاء ✓`, 'success');
+      }
+    };
+
     // تحويل صف من العملاء <-> الموردين بضغطة واحدة (لو اتسجل بالغلط في التبويب التاني!)
     window.transferSheetRow = function(fromType, id) {
       ensureSheetArrays();
@@ -3763,6 +3835,7 @@
         const legacy = Number(r.paid) || 0;
         r.payments = legacy > 0 ? [{ id: 'p_init_' + (r.id || Date.now()), date: r.date || todayISO(), amount: legacy, note: 'دفعة مسجلة' }] : [];
       }
+      r.payments.forEach(p => { if (p && typeof p.note === 'string' && p.note.includes('مستورد من')) p.note = ''; });
       return r.payments;
     }
     function shPaidSum(r) {
@@ -4211,16 +4284,18 @@
       const renderPayCell = (type, r, cur) => {
         const ps = shGetPayments(r);
         const totalPaid = shPaidSum(r);
-        const lines = ps.map(p => `<div class="flex items-center justify-between gap-1 text-[10px] bg-white/90 border border-slate-200 rounded px-1.5 py-0.5 mt-1">
-          <span class="font-bold text-emerald-800 whitespace-nowrap" dir="ltr">${shFmtMoney(p.amount, cur)}</span>
-          <span class="text-slate-500 whitespace-nowrap" dir="ltr">${esc(p.date||'')}</span>
-          ${p.note ? `<span class="text-slate-600 truncate max-w-[75px]" title="${esc(p.note)}">${esc(p.note)}</span>` : ''}
-          <button type="button" onclick="deleteSheetPayment('${type}','${r.id}','${p.id}')" title="حذف الدفعة" class="text-rose-500 hover:text-rose-700 font-bold px-0.5">×</button>
-        </div>`).join('');
-        return `<div class="min-w-[140px]">
-          <div class="font-extrabold text-emerald-800 text-center" dir="ltr">${shFmtMoney(totalPaid, cur)}</div>
+        const lines = ps.map(p => {
+          const cleanNote = (p.note && !String(p.note).includes('مستورد')) ? String(p.note) : '';
+          return `<div class="flex items-center justify-between gap-1 text-[9.5px] bg-white/90 border border-slate-200 rounded px-1 py-0.5 mt-0.5 leading-tight" title="${esc((p.date||'') + (cleanNote ? ' — ' + cleanNote : ''))}">
+            <span class="font-bold text-emerald-800 whitespace-nowrap" dir="ltr">${shFmtMoney(p.amount, cur)}</span>
+            <span class="text-slate-500 whitespace-nowrap text-[9px]" dir="ltr">${esc((p.date||'').slice(5))}</span>
+            <button type="button" onclick="deleteSheetPayment('${type}','${r.id}','${p.id}')" title="حذف الدفعة" class="text-rose-500 hover:text-rose-700 font-bold leading-none">×</button>
+          </div>`;
+        }).join('');
+        return `<div class="w-[122px] max-w-[130px] mx-auto">
+          <div class="font-extrabold text-emerald-800 text-center text-xs" dir="ltr">${shFmtMoney(totalPaid, cur)}</div>
           ${lines}
-          <button type="button" onclick="openSheetPayForm('${type}','${r.id}')" class="mt-1 w-full px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">+ إضافة دفعة</button>
+          <button type="button" onclick="openSheetPayForm('${type}','${r.id}')" class="mt-1 w-full px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[9.5px] font-bold">+ دفعة</button>
         </div>`;
       };
 
@@ -4279,11 +4354,10 @@
             </td>
             <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-blue-300">${esc(r.notes || '')}</td>
             <td class="px-2 py-2.5 text-center whitespace-nowrap">
-              <div class="inline-flex items-center gap-1">
-                <button type="button" onclick="transferSheetRow('clients','${r.id}')" title="تحويل للموردين" class="px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-500 text-slate-900 text-[10px] font-extrabold">⇄ للموردين</button>
+              <div class="flex flex-col items-stretch gap-1 w-16 mx-auto">
                 <button type="button" onclick="editSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-blue-300 text-blue-900 text-[10px] font-bold">تعديل</button>
                 ${isDel
-                  ? `<button type="button" onclick="confirmDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
+                  ? `<button type="button" onclick="confirmDeleteSheetRow('clients','${r.id}')" class="px-1.5 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-700 text-[9.5px] font-bold">إلغاء</button>`
                   : `<button type="button" onclick="askDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
               </div>
             </td>
@@ -4308,7 +4382,7 @@
                     ? `<input id="rename-sheet-entity-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameSheetEntity();}" value="${esc(sel)}" class="px-2 py-1 rounded-lg border border-blue-500 text-xs bg-white w-32"><button type="button" onclick="saveRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="cancelRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
                     : (window.sheetState.confirmDeleteTab && window.sheetState.confirmDeleteTab.type === 'clients' && window.sheetState.confirmDeleteTab.name === sel
                       ? `<button type="button" data-name="${esc(sel)}" onclick="confirmDeleteSheetEntity('clients',this.getAttribute('data-name'),true)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الاسم وصفوفه</button><button type="button" onclick="cancelDeleteSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
-                      : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('clients',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-blue-300 text-blue-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('clients',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button>`)
+                      : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('clients',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-blue-300 text-blue-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('clients',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button><button type="button" data-name="${esc(sel)}" onclick="transferSheetEntity('clients',this.getAttribute('data-name'))" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-900 text-[11px] font-extrabold shadow-sm">⇄ نقل للموردين بالكامل</button>`)
                 ) : ''}
                 <input id="new-sheet-client-name" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();addSheetEntityName('clients');}" placeholder="اكتب اسم عميل جديد..." class="px-2.5 py-1.5 rounded-lg border border-blue-300 text-xs bg-white w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button type="button" onclick="addSheetEntityName('clients')" class="px-2.5 py-1.5 rounded-lg bg-blue-800 text-white text-xs font-bold">+ إضافة اسم</button>
@@ -4400,11 +4474,10 @@
           </td>
           <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-300">${esc(r.notes || '')}</td>
           <td class="px-2 py-2.5 text-center whitespace-nowrap">
-            <div class="inline-flex items-center gap-1">
-              <button type="button" onclick="transferSheetRow('suppliers','${r.id}')" title="تحويل للعملاء" class="px-2 py-1 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-extrabold">⇄ للعملاء</button>
+            <div class="flex flex-col items-stretch gap-1 w-16 mx-auto">
               <button type="button" onclick="editSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
               ${isDel
-                ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
+                ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-1.5 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-700 text-[9.5px] font-bold">إلغاء</button>`
                 : `<button type="button" onclick="askDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
             </div>
           </td>
@@ -4429,7 +4502,7 @@
                   ? `<input id="rename-sheet-entity-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameSheetEntity();}" value="${esc(sel)}" class="px-2 py-1 rounded-lg border border-green-600 text-xs bg-white w-32"><button type="button" onclick="saveRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="cancelRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
                   : (window.sheetState.confirmDeleteTab && window.sheetState.confirmDeleteTab.type === 'suppliers' && window.sheetState.confirmDeleteTab.name === sel
                     ? `<button type="button" data-name="${esc(sel)}" onclick="confirmDeleteSheetEntity('suppliers',this.getAttribute('data-name'),true)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الاسم وصفوفه</button><button type="button" onclick="cancelDeleteSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
-                    : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-green-300 text-green-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button>`)
+                    : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-green-300 text-green-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button><button type="button" data-name="${esc(sel)}" onclick="transferSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2.5 py-1 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-extrabold shadow-sm">⇄ نقل للعملاء بالكامل</button>`)
               ) : ''}
               <input id="new-sheet-supplier-name" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();addSheetEntityName('suppliers');}" placeholder="اكتب اسم مورد جديد..." class="px-2.5 py-1.5 rounded-lg border border-amber-400 text-xs bg-white w-40 focus:outline-none focus:ring-2 focus:ring-green-600">
               <button type="button" onclick="addSheetEntityName('suppliers')" class="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-bold">+ إضافة اسم</button>
@@ -4771,17 +4844,17 @@
           <td class="px-2 py-2.5 border-l border-slate-200 font-bold">${esc(r.desc||'')}${selId==='all'?`<div class="text-[10px] text-cyan-800">${esc(pMap.get(r.entityId)||'')}</div>`:''}</td>
           <td class="px-2 py-2.5 text-center border-l border-slate-200"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${cur==='$'?'bg-emerald-600 text-white':'bg-amber-400 text-slate-900'}">${cur==='$'?'دولار ($)':'جنيه (EGP)'}</span></td>
           <td class="px-2 py-2.5 text-center font-extrabold border-l border-slate-200 whitespace-nowrap" dir="ltr">${shipFmt(r.amountDue, cur)}</td>
-          <td class="px-2 py-2.5 border-l border-slate-200 align-top min-w-[140px]">
-            <div class="font-extrabold text-emerald-800 text-center" dir="ltr">${shipFmt(paid, cur)}</div>
+          <td class="px-1.5 py-2 border-l border-slate-200 align-top w-[126px] max-w-[135px]">
+            <div class="font-extrabold text-emerald-800 text-center text-xs" dir="ltr">${shipFmt(paid, cur)}</div>
             ${pLines}
-            <button type="button" onclick="shipOpenPay('${r.id}')" class="mt-1 w-full px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">+ إضافة دفعة</button>
+            <button type="button" onclick="shipOpenPay('${r.id}')" class="mt-1 w-full px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[9.5px] font-bold">+ دفعة</button>
           </td>
           <td class="px-2 py-2.5 text-center border-l border-slate-200 whitespace-nowrap"><div>${balBadge}</div><div class="text-[10px] text-slate-600 mt-1" dir="ltr">قبل: ${shipFmt(rr.before, cur)}</div></td>
           <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-200">${esc(r.notes||'')}</td>
           <td class="px-2 py-2.5 text-center whitespace-nowrap">
-            <div class="inline-flex items-center gap-1">
+            <div class="flex flex-col items-stretch gap-1 w-16 mx-auto">
               <button type="button" onclick="shipEditRow('${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
-              ${isDel ? `<button type="button" onclick="shipConfirmDelRow('${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="shipCancelDelRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>` : `<button type="button" onclick="shipAskDelRow('${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
+              ${isDel ? `<button type="button" onclick="shipConfirmDelRow('${r.id}')" class="px-1.5 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="shipCancelDelRow()" class="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-700 text-[9.5px] font-bold">إلغاء</button>` : `<button type="button" onclick="shipAskDelRow('${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
             </div>
           </td>
         </tr>${payRow}`;
@@ -4971,7 +5044,7 @@
                 qty: q, qtyUnit: bagsVal > 0 && qtyVal <= 0 ? 'شكارة' : 'طن',
                 price: p, total: tot,
                 paid: paidVal,
-                payments: paidVal > 0 ? [{ id: 'p_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: 'مستورد من إكسيل' }] : [],
+                payments: paidVal > 0 ? [{ id: 'p_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: '' }] : [],
                 notes: noteTxt, currency: cur, posted: false
               });
               sheetAdded++;
@@ -4989,7 +5062,7 @@
                 tonPrice: tp, bags, qtyUnit: 'شكارة', bagWeightKg: bagKg,
                 price: pBag, total: tot,
                 paid: paidVal,
-                payments: paidVal > 0 ? [{ id: 'p_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: 'مستورد من إكسيل' }] : [],
+                payments: paidVal > 0 ? [{ id: 'p_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: '' }] : [],
                 notes: noteTxt, currency: cur, posted: false
               });
               sheetAdded++;
@@ -5005,7 +5078,7 @@
                 id: 'sh_imp_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).slice(2, 4),
                 entityId: pr.id, date: dateIso, desc: itemTxt || 'شحنة مستوردة',
                 currency: cur, amountDue: due, advancePayment: 0,
-                payments: paidVal > 0 ? [{ id: 'sp_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: 'مستورد من إكسيل' }] : [],
+                payments: paidVal > 0 ? [{ id: 'sp_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: '' }] : [],
                 notes: noteTxt
               });
               sheetAdded++;
