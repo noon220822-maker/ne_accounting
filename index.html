@@ -3210,7 +3210,7 @@
 
       document.getElementById('home-view').innerHTML = `
         ${renderCompanySwitcherBar()}
-        <div class="rounded-2xl bg-gradient-to-l from-[#163a5f] via-[#1b4673] to-[#0f2942] text-white p-5 sm:p-6 shadow-md border-b-4 border-[#d4af37]">
+        <div class="rounded-2xl bg-gradient-to-l from-[#1e3a8a] via-[#0284c7] to-[#0f766e] text-white p-5 sm:p-6 shadow-lg border-b-4 border-[#facc15]">
           <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
               <h2 class="text-lg sm:text-xl font-extrabold">لوحة التحكم الرئيسية — ${getActiveCompany() === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان'}</h2>
@@ -3749,33 +3749,167 @@
       }
     };
 
+    // === مساعدات الدفعات المتعددة + العملة + الوحدة + الرصيد التراكمي ===
+    function shCurSym(cur) { return cur === '$' ? '$' : 'EGP'; }
+    function shFmtMoney(n, cur) {
+      const v = Number(n) || 0;
+      const s = formatNum(Math.abs(v));
+      const sign = v < 0 ? '-' : '';
+      return cur === '$' ? (sign + '$' + s) : (sign + s + ' EGP');
+    }
+    function shGetPayments(r) {
+      if (!r) return [];
+      if (!Array.isArray(r.payments)) {
+        const legacy = Number(r.paid) || 0;
+        r.payments = legacy > 0 ? [{ id: 'p_init_' + (r.id || Date.now()), date: r.date || todayISO(), amount: legacy, note: 'دفعة مسجلة' }] : [];
+      }
+      return r.payments;
+    }
+    function shPaidSum(r) {
+      const ps = shGetPayments(r);
+      const sum = ps.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+      r.paid = Number(sum.toFixed(2));
+      return r.paid;
+    }
+    function shRowTotal(type, r) {
+      if (type === 'clients') {
+        return Number(((Number(r.qty) || 0) * (Number(r.price) || 0)).toFixed(2));
+      }
+      const unit = r.qtyUnit || 'شكارة';
+      const tp = Number(r.tonPrice) || 0;
+      const bags = Number(r.bags) || 0;
+      const kg = Number(r.bagWeightKg) || 40;
+      if (unit === 'طن') return Number((bags * tp).toFixed(2));
+      if (unit === 'كيلو') return Number(((bags / 1000) * tp).toFixed(2));
+      const pricePerBag = Number((tp * (kg / 1000)).toFixed(2));
+      return Number((bags * pricePerBag).toFixed(2));
+    }
+    function shSupplierUnitPrice(r) {
+      const unit = r.qtyUnit || 'شكارة';
+      const tp = Number(r.tonPrice) || 0;
+      const kg = Number(r.bagWeightKg) || 40;
+      if (unit === 'طن') return tp;
+      if (unit === 'كيلو') return Number((tp / 1000).toFixed(4));
+      return Number((tp * (kg / 1000)).toFixed(2));
+    }
+    // حساب الرصيد التراكمي (قبل / دلوقتي) لكل عميل/مورد ولكل عملة منفصلة
+    // للعميل: موجب = لينا عنده، سالب = علينا له
+    // للمورد: موجب = علينا له، سالب = لينا عنده (فوق حسابه)
+    function shComputeRunning(type, rows) {
+      const ordered = rows.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.serial)||0) - (Number(b.serial)||0)));
+      const acc = {};
+      const out = {};
+      ordered.forEach(r => {
+        const cur = shCurSym(r.currency || (type === 'clients' ? '$' : 'EGP'));
+        const name = type === 'clients' ? (r.clientName || '') : (r.supplierName || '');
+        const key = name + '|' + cur;
+        const tot = shRowTotal(type, r);
+        const paid = shPaidSum(r);
+        const delta = Number((tot - paid).toFixed(2));
+        const before = Number((acc[key] || 0).toFixed(2));
+        const after = Number((before + delta).toFixed(2));
+        acc[key] = after;
+        out[r.id] = { before, after, delta, cur };
+      });
+      return out;
+    }
+    function shCreativeBalBadge(type, bal, cur) {
+      const b = Number((Number(bal) || 0).toFixed(2));
+      if (Math.abs(b) < 0.01) {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-extrabold">خالص ✓</span>`;
+      }
+      // للعميل: b > 0 => لينا عنده، b < 0 => علينا له
+      // للمورد: b > 0 => علينا له، b < 0 => لينا عنده
+      const isForUs = type === 'clients' ? (b > 0) : (b < 0);
+      const label = isForUs ? 'لينا' : 'علينا';
+      const cls = isForUs
+        ? 'bg-emerald-600 text-white shadow-sm'
+        : 'bg-gradient-to-l from-rose-600 to-orange-500 text-white shadow-sm';
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${cls} text-[11px] font-extrabold" dir="ltr">${label}: ${shFmtMoney(Math.abs(b), cur)}</span>`;
+    }
+
+    window.openSheetPayForm = function(type, id) {
+      window.sheetState.payOpen = { type, id };
+      renderExcelSheetsView();
+      refreshIcons();
+      setTimeout(() => {
+        const el = document.getElementById('shp-amount');
+        if (el) el.focus();
+      }, 25);
+    };
+    window.closeSheetPayForm = function() {
+      window.sheetState.payOpen = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.saveSheetPayment = function(type, id) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const arr = type === 'clients' ? d.excelClients : d.excelSuppliers;
+      const r = arr.find(x => x.id === id);
+      if (!r) return;
+      const amt = Number((document.getElementById('shp-amount') || {}).value) || 0;
+      const date = (document.getElementById('shp-date') || {}).value || todayISO();
+      const note = String((document.getElementById('shp-note') || {}).value || '').trim();
+      if (amt <= 0) { showToast('اكتب مبلغ الدفعة أكبر من صفر', 'error'); return; }
+      const ps = shGetPayments(r);
+      ps.push({ id: 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date, amount: Number(amt.toFixed(2)), note });
+      shPaidSum(r);
+      window.sheetState.payOpen = null;
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast('تمت إضافة الدفعة وتحديث الرصيد تلقائياً ✓', 'success');
+    };
+    window.deleteSheetPayment = function(type, rowId, payId) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const arr = type === 'clients' ? d.excelClients : d.excelSuppliers;
+      const r = arr.find(x => x.id === rowId);
+      if (!r) return;
+      r.payments = shGetPayments(r).filter(p => p.id !== payId);
+      shPaidSum(r);
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast('تم حذف الدفعة وتحديث الرصيد', 'info');
+    };
+
     window.recalcSheetClientPreview = function() {
       const q = Number((document.getElementById('sc-qty') || {}).value) || 0;
       const p = Number((document.getElementById('sc-price') || {}).value) || 0;
       const paid = Number((document.getElementById('sc-paid') || {}).value) || 0;
+      const cur = (document.getElementById('sc-cur') || {}).value || '$';
       const total = Number((q * p).toFixed(2));
       const rem = Number((total - paid).toFixed(2));
       const tEl = document.getElementById('sc-total-preview');
       const rEl = document.getElementById('sc-rem-preview');
-      if (tEl) tEl.textContent = '$' + formatNum(total);
-      if (rEl) rEl.textContent = '$' + formatNum(rem);
+      if (tEl) tEl.textContent = shFmtMoney(total, cur);
+      if (rEl) rEl.textContent = shFmtMoney(rem, cur);
     };
 
     window.recalcSheetSupplierPreview = function() {
       const tp = Number((document.getElementById('ss-tonprice') || {}).value) || 0;
-      const bags = Number((document.getElementById('ss-bags') || {}).value) || 0;
+      const qty = Number((document.getElementById('ss-bags') || {}).value) || 0;
       const kg = Number((document.getElementById('ss-bagkg') || {}).value) || 40;
+      const unit = (document.getElementById('ss-unit') || {}).value || 'شكارة';
+      const cur = (document.getElementById('ss-cur') || {}).value || 'EGP';
       const paid = Number((document.getElementById('ss-paid') || {}).value) || 0;
-      const factor = kg / 1000;
-      const pricePerBag = Number((tp * factor).toFixed(2));
-      const total = Number((bags * pricePerBag).toFixed(2));
+      let uPrice = tp, total = 0;
+      if (unit === 'شكارة') { uPrice = Number((tp * (kg / 1000)).toFixed(2)); total = Number((qty * uPrice).toFixed(2)); }
+      else if (unit === 'كيلو') { uPrice = Number((tp / 1000).toFixed(4)); total = Number((qty * uPrice).toFixed(2)); }
+      else { uPrice = tp; total = Number((qty * tp).toFixed(2)); }
       const rem = Number((total - paid).toFixed(2));
       const pEl = document.getElementById('ss-price-preview');
       const tEl = document.getElementById('ss-total-preview');
       const rEl = document.getElementById('ss-rem-preview');
-      if (pEl) pEl.textContent = formatNum(pricePerBag) + ' ج';
-      if (tEl) tEl.textContent = formatNum(total) + ' ج';
-      if (rEl) rEl.textContent = formatNum(rem) + ' ج';
+      const kgWrap = document.getElementById('ss-bagkg-wrap');
+      const qtyLbl = document.getElementById('ss-qty-label');
+      if (kgWrap) kgWrap.classList.toggle('opacity-40', unit !== 'شكارة');
+      if (qtyLbl) qtyLbl.textContent = unit === 'شكارة' ? 'عدد الشكاير' : (unit === 'كيلو' ? 'الوزن (كيلو)' : 'الوزن (طن)');
+      if (pEl) pEl.textContent = shFmtMoney(uPrice, cur);
+      if (tEl) tEl.textContent = shFmtMoney(total, cur);
+      if (rEl) rEl.textContent = shFmtMoney(rem, cur);
     };
 
     window.saveSheetClientForm = function(e) {
@@ -3786,7 +3920,9 @@
       const date = (document.getElementById('sc-date') || {}).value || todayISO();
       const item = String((document.getElementById('sc-item') || {}).value || '').trim() || 'فحم برتقال';
       const qty = Number((document.getElementById('sc-qty') || {}).value) || 0;
+      const qtyUnit = (document.getElementById('sc-unit') || {}).value || 'طن';
       const price = Number((document.getElementById('sc-price') || {}).value) || 0;
+      const currency = (document.getElementById('sc-cur') || {}).value || '$';
       const paid = Number((document.getElementById('sc-paid') || {}).value) || 0;
       const notes = String((document.getElementById('sc-notes') || {}).value || '').trim();
       const autoPost = !!(document.getElementById('sc-autopost') && document.getElementById('sc-autopost').checked);
@@ -3798,9 +3934,21 @@
       let row;
       if (editId) {
         row = d.excelClients.find(x => x.id === editId);
-        if (row) Object.assign(row, { clientName, date, item, qty, price, total, paid, notes });
+        if (row) {
+          Object.assign(row, { clientName, date, item, qty, qtyUnit, price, total, currency, notes });
+          if (paid > 0 && !shGetPayments(row).length) {
+            row.payments = [{ id: 'p_' + Date.now().toString(36), date, amount: Number(paid.toFixed(2)), note: 'دفعة أولية' }];
+          }
+          shPaidSum(row);
+        }
       } else {
-        row = { id: 'exc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), serial: maxSer + 1, clientName, date, item, qty, price, total, paid, notes, currency: '$', posted: false };
+        row = {
+          id: 'exc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          serial: maxSer + 1, clientName, date, item, qty, qtyUnit, price, total,
+          paid: Number(paid.toFixed(2)),
+          payments: paid > 0 ? [{ id: 'p_' + Date.now().toString(36), date, amount: Number(paid.toFixed(2)), note: 'دفعة مع العملية' }] : [],
+          notes, currency, posted: false
+        };
         d.excelClients.push(row);
       }
       window.sheetState.selectedClient = clientName;
@@ -3810,7 +3958,7 @@
       saveCurrentUser();
       renderExcelSheetsView();
       refreshIcons();
-      showToast(autoPost ? 'تم حفظ الصف وترحيله تلقائياً للمخازن والمبيعات والعملاء ✓' : 'تم حفظ الصف في الشيت الأزرق ✓', 'success');
+      showToast(autoPost ? 'تم حفظ الصف وترحيله تلقائياً ✓' : 'تم حفظ الصف بنجاح ✓', 'success');
     };
 
     window.saveSheetSupplierForm = function(e) {
@@ -3822,23 +3970,37 @@
       const item = String((document.getElementById('ss-item') || {}).value || '').trim() || 'فحم برتقال';
       const tonPrice = Number((document.getElementById('ss-tonprice') || {}).value) || 0;
       const bags = Number((document.getElementById('ss-bags') || {}).value) || 0;
+      const qtyUnit = (document.getElementById('ss-unit') || {}).value || 'شكارة';
       const bagWeightKg = Number((document.getElementById('ss-bagkg') || {}).value) || 40;
+      const currency = (document.getElementById('ss-cur') || {}).value || 'EGP';
       const paid = Number((document.getElementById('ss-paid') || {}).value) || 0;
       const notes = String((document.getElementById('ss-notes') || {}).value || '').trim();
       const autoPost = !!(document.getElementById('ss-autopost') && document.getElementById('ss-autopost').checked);
-      if (!supplierName || bags <= 0) { showToast('اكتب اسم المورد وعدد الشكاير أكبر من صفر', 'error'); return; }
+      if (!supplierName || bags <= 0) { showToast('اكتب اسم المورد والكمية أكبر من صفر', 'error'); return; }
       if (!d.excelSupplierNames.includes(supplierName)) d.excelSupplierNames.push(supplierName);
-      const factor = bagWeightKg / 1000;
-      const price = Number((tonPrice * factor).toFixed(2));
-      const total = Number((bags * price).toFixed(2));
+      const tempRow = { tonPrice, bags, qtyUnit, bagWeightKg };
+      const price = shSupplierUnitPrice(tempRow);
+      const total = shRowTotal('suppliers', tempRow);
       const editId = window.sheetState.editingType === 'suppliers' ? window.sheetState.editingId : null;
       const maxSer = d.excelSuppliers.filter(x => x.supplierName === supplierName).reduce((m, x) => Math.max(m, Number(x.serial) || 0), 0);
       let row;
       if (editId) {
         row = d.excelSuppliers.find(x => x.id === editId);
-        if (row) Object.assign(row, { supplierName, date, item, tonPrice, bags, bagWeightKg, price, total, paid, notes });
+        if (row) {
+          Object.assign(row, { supplierName, date, item, tonPrice, bags, qtyUnit, bagWeightKg, price, total, currency, notes });
+          if (paid > 0 && !shGetPayments(row).length) {
+            row.payments = [{ id: 'p_' + Date.now().toString(36), date, amount: Number(paid.toFixed(2)), note: 'دفعة أولية' }];
+          }
+          shPaidSum(row);
+        }
       } else {
-        row = { id: 'exs_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), serial: maxSer + 1, supplierName, date, item, tonPrice, bags, bagWeightKg, price, total, paid, notes, currency: 'EGP', posted: false };
+        row = {
+          id: 'exs_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          serial: maxSer + 1, supplierName, date, item, tonPrice, bags, qtyUnit, bagWeightKg, price, total,
+          paid: Number(paid.toFixed(2)),
+          payments: paid > 0 ? [{ id: 'p_' + Date.now().toString(36), date, amount: Number(paid.toFixed(2)), note: 'دفعة مع العملية' }] : [],
+          notes, currency, posted: false
+        };
         d.excelSuppliers.push(row);
       }
       window.sheetState.selectedSupplier = supplierName;
@@ -3848,7 +4010,7 @@
       saveCurrentUser();
       renderExcelSheetsView();
       refreshIcons();
-      showToast(autoPost ? 'تم حفظ الصف وترحيله تلقائياً للمخازن والموردين ✓' : 'تم حفظ الصف في الشيت الأصفر ✓', 'success');
+      showToast(autoPost ? 'تم حفظ الصف وترحيله تلقائياً ✓' : 'تم حفظ الصف بنجاح ✓', 'success');
     };
 
     window.editSheetRow = function(type, id) {
@@ -4006,7 +4168,6 @@
         hydrateWadiExcelFromCloud();
       }
       const d = state.currentUser.data;
-      // لو الاسم المختار مش موجود لا في قائمة الأسماء ولا في الصفوف، ارجع للكل (أما أي اسم مضاف جديد يفتح صفحته فوراً حتى لو لسه مفيهوش صفوف!)
       if (window.sheetState.selectedClient !== '__all__' && !d.excelClientNames.includes(window.sheetState.selectedClient) && !d.excelClients.some(r => r.clientName === window.sheetState.selectedClient)) {
         window.sheetState.selectedClient = '__all__';
       }
@@ -4016,23 +4177,75 @@
       const box = document.getElementById('sheets-view');
       if (!box) return;
       const sub = window.sheetState.subTab;
+      const cleanOnly = !!window.sheetState.standaloneMode;
       const compName = getActiveCompany() === 'rowad' ? 'شركة الرواد' : 'شركة وادى الريان';
 
-      const cleanOnly = !!window.sheetState.standaloneMode;
+      const buildSummaryBanner = (type, rows) => {
+        const totals = { EGP: { due: 0, paid: 0 }, '$': { due: 0, paid: 0 } };
+        rows.forEach(r => {
+          const cur = shCurSym(r.currency || (type === 'clients' ? '$' : 'EGP'));
+          totals[cur].due += shRowTotal(type, r);
+          totals[cur].paid += shPaidSum(r);
+        });
+        const cards = ['EGP', '$'].filter(c => totals[c].due > 0 || totals[c].paid > 0 || c === (type === 'clients' ? '$' : 'EGP')).map(c => {
+          const net = Number((totals[c].due - totals[c].paid).toFixed(2));
+          const isForUs = type === 'clients' ? (net > 0) : (net < 0);
+          const isZero = Math.abs(net) < 0.01;
+          const badge = isZero
+            ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-900 text-xs font-extrabold">خالص ✓</span>`
+            : `<span class="px-3 py-1 rounded-full ${isForUs ? 'bg-emerald-600 text-white' : 'bg-gradient-to-l from-rose-600 to-orange-500 text-white'} text-xs font-extrabold shadow-sm">${isForUs ? 'لينا' : 'علينا'}: ${shFmtMoney(Math.abs(net), c)}</span>`;
+          return `<div class="rounded-2xl border-2 ${isZero ? 'border-emerald-300 bg-emerald-50/60' : (isForUs ? 'border-emerald-400 bg-emerald-50/80' : 'border-rose-300 bg-rose-50/70')} p-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] font-extrabold text-slate-600">ملخص الحساب (${c === '$' ? 'دولار $' : 'جنيه مصري EGP'})</div>
+              <div class="flex flex-wrap gap-3 text-xs mt-1 text-slate-800">
+                <span>الإجمالي: <strong dir="ltr">${shFmtMoney(totals[c].due, c)}</strong></span>
+                <span>المدفوع: <strong class="text-emerald-700" dir="ltr">${shFmtMoney(totals[c].paid, c)}</strong></span>
+              </div>
+            </div>
+            ${badge}
+          </div>`;
+        }).join('');
+        return `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 bg-white border-b border-slate-200">${cards}</div>`;
+      };
+
+      const renderPayCell = (type, r, cur) => {
+        const ps = shGetPayments(r);
+        const totalPaid = shPaidSum(r);
+        const lines = ps.map(p => `<div class="flex items-center justify-between gap-1 text-[10px] bg-white/90 border border-slate-200 rounded px-1.5 py-0.5 mt-1">
+          <span class="font-bold text-emerald-800 whitespace-nowrap" dir="ltr">${shFmtMoney(p.amount, cur)}</span>
+          <span class="text-slate-500 whitespace-nowrap" dir="ltr">${esc(p.date||'')}</span>
+          ${p.note ? `<span class="text-slate-600 truncate max-w-[75px]" title="${esc(p.note)}">${esc(p.note)}</span>` : ''}
+          <button type="button" onclick="deleteSheetPayment('${type}','${r.id}','${p.id}')" title="حذف الدفعة" class="text-rose-500 hover:text-rose-700 font-bold px-0.5">×</button>
+        </div>`).join('');
+        return `<div class="min-w-[140px]">
+          <div class="font-extrabold text-emerald-800 text-center" dir="ltr">${shFmtMoney(totalPaid, cur)}</div>
+          ${lines}
+          <button type="button" onclick="openSheetPayForm('${type}','${r.id}')" class="mt-1 w-full px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">+ إضافة دفعة</button>
+        </div>`;
+      };
+
+      const renderInlinePayRow = (type, r, colSpan, cur) => {
+        if (!window.sheetState.payOpen || window.sheetState.payOpen.type !== type || window.sheetState.payOpen.id !== r.id) return '';
+        const rem = Math.max(0, Number((shRowTotal(type, r) - shPaidSum(r)).toFixed(2)));
+        return `<tr class="bg-emerald-50 border-b-2 border-emerald-400">
+          <td colspan="${colSpan}" class="p-3">
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="text-xs font-extrabold text-emerald-900 ml-2">إضافة دفعة جديدة (${cur}):</div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">التاريخ</label><input id="shp-date" type="date" value="${todayISO()}" class="px-2 py-1 rounded-lg border border-emerald-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">مبلغ الدفعة</label><input id="shp-amount" type="number" step="0.01" value="${rem || ''}" placeholder="0" class="px-2 py-1 rounded-lg border border-emerald-300 text-xs bg-white w-28"></div>
+              <div class="flex-1 min-w-[140px]"><label class="block text-[10px] font-bold text-slate-600 mb-0.5">ملاحظات</label><input id="shp-note" type="text" placeholder="تحويل / نقدي / ..." class="w-full px-2 py-1 rounded-lg border border-emerald-300 text-xs bg-white"></div>
+              <button type="button" onclick="saveSheetPayment('${type}','${r.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold">حفظ الدفعة</button>
+              <button type="button" onclick="closeSheetPayForm()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>
+            </div>
+          </td>
+        </tr>`;
+      };
+
       const tabsHtml = cleanOnly ? '' : `
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="setSheetSubTab('clients')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='clients' ? 'bg-blue-800 text-white border-blue-800 shadow-sm' : 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'}">
-              <span>الشيت الأزرق — العملاء ($)</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${sub==='clients' ? 'bg-white/20 text-white' : 'bg-blue-200 text-blue-900'}">${d.excelClients.length}</span>
-            </button>
-            <button type="button" onclick="setSheetSubTab('suppliers')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='suppliers' ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-sm' : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'}">
-              <span>الشيت الأصفر — الموردين (EGP)</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full ${sub==='suppliers' ? 'bg-slate-900/15 text-slate-900' : 'bg-amber-200 text-amber-900'}">${d.excelSuppliers.length}</span>
-            </button>
-            <button type="button" onclick="setSheetSubTab('summary')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='summary' ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm' : 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'}">
-              <span>كشف مديونية شامل</span>
-            </button>
+            <button type="button" onclick="setSheetSubTab('clients')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='clients' ? 'bg-blue-800 text-white border-blue-800 shadow-sm' : 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'}"><span>العملاء</span></button>
+            <button type="button" onclick="setSheetSubTab('suppliers')" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${sub==='suppliers' ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-sm' : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'}"><span>الموردين</span></button>
           </div>
           <span class="text-[11px] font-bold text-slate-500 px-2">البيانات داخل: <strong class="text-slate-800">${esc(compName)}</strong></span>
         </div>`;
@@ -4040,32 +4253,33 @@
       if (sub === 'clients') {
         const sel = window.sheetState.selectedClient;
         const rows = d.excelClients.filter(r => sel === '__all__' || r.clientName === sel);
-        const sumQty = rows.reduce((a, r) => a + (Number(r.qty) || 0), 0);
-        const sumTotal = rows.reduce((a, r) => a + ((Number(r.qty) || 0) * (Number(r.price) || 0)), 0);
-        const sumPaid = rows.reduce((a, r) => a + (Number(r.paid) || 0), 0);
-        const sumRem = sumTotal - sumPaid;
+        const runMap = shComputeRunning('clients', d.excelClients);
         const editObj = (window.sheetState.editingType === 'clients' && window.sheetState.editingId) ? d.excelClients.find(x => x.id === window.sheetState.editingId) : null;
 
-        const namePills = [`<button type="button" onclick="selectSheetClient('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel==='__all__'?'bg-blue-900 text-white border-blue-900':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">الكل</button>`]
+        const namePills = [`<button type="button" onclick="selectSheetClient('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel==='__all__'?'bg-blue-900 text-white border-blue-900 shadow-sm':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">الكل</button>`]
           .concat(d.excelClientNames.map(n => `<button type="button" data-name="${esc(n)}" onclick="selectSheetClient(this.getAttribute('data-name'))" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel===n?'bg-blue-900 text-white border-blue-900 shadow-sm':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">${esc(n)}</button>`)).join('');
 
         const bodyRows = rows.length ? rows.map((r, idx) => {
-          const tot = Number(((Number(r.qty)||0)*(Number(r.price)||0)).toFixed(2));
-          const rem = Number((tot - (Number(r.paid)||0)).toFixed(2));
+          const cur = shCurSym(r.currency || '$');
+          const unit = r.qtyUnit || 'طن';
+          const tot = shRowTotal('clients', r);
+          const rr = runMap[r.id] || { before: 0, after: tot - shPaidSum(r), cur };
           const isDel = window.sheetState.pendingDelete && window.sheetState.pendingDelete.type === 'clients' && window.sheetState.pendingDelete.id === r.id;
           return `<tr class="${idx%2===0?'bg-blue-50/80':'bg-blue-100/70'} border-b border-blue-300 text-slate-900 hover:bg-blue-200/60">
             <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300">${r.serial || (idx+1)}</td>
             <td class="px-2 py-2.5 whitespace-nowrap border-l border-blue-300 font-semibold" dir="ltr">${esc(r.date)}</td>
             <td class="px-2 py-2.5 border-l border-blue-300 font-bold">${esc(r.item)}${sel==='__all__'?`<div class="text-[10px] text-blue-800">${esc(r.clientName)}</div>`:''}</td>
-            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300" dir="ltr">${Number(r.qty||0).toFixed(3)}</td>
-            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300" dir="ltr">$${formatNum(r.price)}</td>
-            <td class="px-2 py-2.5 text-center font-extrabold text-blue-950 border-l border-blue-300" dir="ltr">$${formatNum(tot)}</td>
-            <td class="px-2 py-2.5 text-center font-bold text-emerald-800 border-l border-blue-300" dir="ltr">$${formatNum(r.paid)}</td>
-            <td class="px-2 py-2.5 text-center font-extrabold ${rem>0?'text-rose-700':'text-emerald-700'} border-l border-blue-300" dir="ltr">$${formatNum(rem)}</td>
+            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300 whitespace-nowrap" dir="ltr">${formatNum(r.qty)} <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-200/80 text-blue-950 font-extrabold">${esc(unit)}</span></td>
+            <td class="px-2 py-2.5 text-center font-bold border-l border-blue-300 whitespace-nowrap" dir="ltr">${shFmtMoney(r.price, cur)}</td>
+            <td class="px-2 py-2.5 text-center font-extrabold text-blue-950 border-l border-blue-300 whitespace-nowrap" dir="ltr">${shFmtMoney(tot, cur)}</td>
+            <td class="px-2 py-2.5 border-l border-blue-300 align-top">${renderPayCell('clients', r, cur)}</td>
+            <td class="px-2 py-2.5 text-center border-l border-blue-300 whitespace-nowrap">
+              <div>${shCreativeBalBadge('clients', rr.after, cur)}</div>
+              <div class="text-[10px] text-slate-600 mt-1" dir="ltr">قبل: ${shFmtMoney(rr.before, cur)}</div>
+            </td>
             <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-blue-300">${esc(r.notes || '')}</td>
             <td class="px-2 py-2.5 text-center whitespace-nowrap">
               <div class="inline-flex items-center gap-1">
-                ${cleanOnly ? '' : `<button type="button" onclick="postExcelClientRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-blue-800 text-white hover:bg-blue-900'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>`}
                 <button type="button" onclick="transferSheetRow('clients','${r.id}')" title="تحويل للموردين" class="px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-500 text-slate-900 text-[10px] font-extrabold">⇄ للموردين</button>
                 <button type="button" onclick="editSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-blue-300 text-blue-900 text-[10px] font-bold">تعديل</button>
                 ${isDel
@@ -4073,22 +4287,19 @@
                   : `<button type="button" onclick="askDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
               </div>
             </td>
-          </tr>`;
+          </tr>${renderInlinePayRow('clients', r, 10, cur)}`;
         }).join('') : `<tr><td colspan="10" class="py-8 text-center text-sm text-slate-500 bg-blue-50/40">لا توجد صفوف مسجلة لهذا العميل بعد — أضف أول صف من النموذج بالأسفل (أو اضغط مزامنة السحابة ↻ بالأعلى لجلب بياناتك)</td></tr>`;
 
         box.innerHTML = tabsHtml + `
-          <div class="rounded-2xl border-2 border-blue-400 overflow-hidden shadow-sm bg-white">
-            <div class="bg-[#e8a94a] px-4 py-3 text-center border-b-2 border-blue-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="rounded-2xl border-2 border-blue-400 overflow-hidden shadow-md bg-white">
+            <div class="bg-gradient-to-l from-[#e8a94a] via-[#f0bc68] to-[#f5d08a] px-4 py-3 border-b-2 border-blue-800 flex flex-wrap items-center justify-between gap-2">
               <div class="text-right">
                 <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">حساب ${sel==='__all__'?'جميع العملاء':esc(sel)}</h3>
-                <p class="text-[11px] font-bold text-slate-800/80">الشيت الأزرق (بيانات العملاء — الدولار $) • إجمالي السعر = الكمية × السعر</p>
+                <p class="text-[11px] font-bold text-slate-800/80">العملة: جنيه مصري أو دولار • الوحدة: طن / كيلو / شكارة • دفعات متعددة ورصيد قبل وبعد لكل عملية</p>
               </div>
-              <div class="flex flex-wrap gap-2">
-                ${cleanOnly ? '' : `<button type="button" onclick="postAllExcelClients()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والمبيعات والعملاء</button>`}
-                <button type="button" onclick="exportSheetCSV('clients')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold">تصدير CSV</button>
-              </div>
+              <div class="flex flex-wrap gap-1.5"><label class="cursor-pointer px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">📥 استيراد إكسيل / CSV<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="importSheetWorkbook('clients', this)"></label><button type="button" onclick="exportSheetCSV('clients')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold shadow-sm">تصدير CSV</button></div>
             </div>
-
+            ${buildSummaryBanner('clients', rows)}
             <div class="bg-blue-50 px-3 py-2.5 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
               <div class="flex flex-wrap items-center gap-1.5">
@@ -4103,249 +4314,719 @@
                 <button type="button" onclick="addSheetEntityName('clients')" class="px-2.5 py-1.5 rounded-lg bg-blue-800 text-white text-xs font-bold">+ إضافة اسم</button>
               </div>
             </div>
-
             <div class="overflow-x-auto">
               <table class="w-full text-xs sm:text-sm border-collapse">
                 <thead>
-                  <tr class="bg-[#1e3a8a] text-white font-extrabold">
+                  <tr class="bg-gradient-to-l from-[#1e3a8a] to-[#0369a1] text-white font-extrabold">
                     <th class="px-2 py-2.5 border-l border-blue-700">م</th>
                     <th class="px-2 py-2.5 border-l border-blue-700">التاريخ</th>
                     <th class="px-2 py-2.5 border-l border-blue-700">النوع</th>
-                    <th class="px-2 py-2.5 border-l border-blue-700">الكمية (طن)</th>
-                    <th class="px-2 py-2.5 border-l border-blue-700">السعر ($)</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">الكمية / الوحدة</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">السعر</th>
                     <th class="px-2 py-2.5 border-l border-blue-700">اجمالي السعر</th>
-                    <th class="px-2 py-2.5 border-l border-blue-700">المدفوع</th>
-                    <th class="px-2 py-2.5 border-l border-blue-700">الباقي</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">المدفوع (دفعات)</th>
+                    <th class="px-2 py-2.5 border-l border-blue-700">الرصيد (قبل / دلوقتي)</th>
                     <th class="px-2 py-2.5 border-l border-blue-700">ملاحظات</th>
-                    <th class="px-2 py-2.5">${cleanOnly ? 'إجراءات' : 'الترحيل / إجراءات'}</th>
+                    <th class="px-2 py-2.5">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>${bodyRows}</tbody>
-                <tfoot>
-                  <tr class="bg-[#1e3a8a]/10 font-extrabold text-blue-950 border-t-2 border-blue-800">
-                    <td colspan="3" class="px-3 py-2.5 border-l border-blue-300">الإجمالي (${rows.length} صف)</td>
-                    <td class="px-2 py-2.5 text-center border-l border-blue-300" dir="ltr">${sumQty.toFixed(3)}</td>
-                    <td class="px-2 py-2.5 border-l border-blue-300"></td>
-                    <td class="px-2 py-2.5 text-center border-l border-blue-300" dir="ltr">$${formatNum(sumTotal)}</td>
-                    <td class="px-2 py-2.5 text-center text-emerald-800 border-l border-blue-300" dir="ltr">$${formatNum(sumPaid)}</td>
-                    <td class="px-2 py-2.5 text-center ${sumRem>0?'text-rose-700':'text-emerald-700'} border-l border-blue-300" dir="ltr">$${formatNum(sumRem)}</td>
-                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">${cleanOnly ? '' : 'الترحيل يحدّث: المخازن (خرج) + المبيعات + العملاء'}</td>
-                  </tr>
-                </tfoot>
               </table>
             </div>
-
             <form id="sc-form" onsubmit="saveSheetClientForm(event)" class="p-4 bg-slate-50 border-t border-blue-200 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="text-sm font-extrabold text-blue-950">${editObj ? 'تعديل صف عميل' : '+ إضافة عملية جديدة في الشيت الأزرق'}</h4>
+                <h4 class="text-sm font-extrabold text-blue-950">${editObj ? 'تعديل صف عميل' : '+ إضافة عملية جديدة'}</h4>
                 <div class="flex items-center gap-3 text-xs font-bold">
-                  <span>الإجمالي: <strong id="sc-total-preview" class="text-blue-900">$${formatNum(editObj ? (editObj.qty*editObj.price) : 0)}</strong></span>
-                  <span>الباقي: <strong id="sc-rem-preview" class="text-rose-700">$${formatNum(editObj ? (editObj.qty*editObj.price - editObj.paid) : 0)}</strong></span>
+                  <span>الإجمالي: <strong id="sc-total-preview" class="text-blue-900">${shFmtMoney(editObj ? shRowTotal('clients', editObj) : 0, editObj ? (editObj.currency||'$') : '$')}</strong></span>
+                  <span>الباقي: <strong id="sc-rem-preview" class="text-rose-700">${shFmtMoney(editObj ? (shRowTotal('clients', editObj) - shPaidSum(editObj)) : 0, editObj ? (editObj.currency||'$') : '$')}</strong></span>
                 </div>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">العميل</label><input id="sc-name" list="sheet-clients-list" required value="${esc(editObj ? editObj.clientName : (sel==='__all__'?'اوميد العراقي':sel))}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-2">
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">العميل</label><input id="sc-name" list="sheet-clients-list" required value="${esc(editObj ? editObj.clientName : (sel==='__all__'?'':sel))}" placeholder="اسم العميل" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
                 <div><label class="block text-[10px] font-bold text-slate-600 mb-1">التاريخ</label><input id="sc-date" type="date" value="${esc(editObj ? editObj.date : todayISO())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
                 <div><label class="block text-[10px] font-bold text-slate-600 mb-1">النوع</label><input id="sc-item" value="${esc(editObj ? editObj.item : 'فحم برتقال')}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">الكمية (طن)</label><input id="sc-qty" type="number" step="0.001" required oninput="recalcSheetClientPreview()" value="${editObj ? editObj.qty : ''}" placeholder="16.990" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">السعر ($)</label><input id="sc-price" type="number" step="0.01" required oninput="recalcSheetClientPreview()" value="${editObj ? editObj.price : ''}" placeholder="625" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المدفوع ($)</label><input id="sc-paid" type="number" step="0.01" oninput="recalcSheetClientPreview()" value="${editObj ? editObj.paid : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="sc-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="08-Sep" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">الكمية</label><input id="sc-qty" type="number" step="0.001" required oninput="recalcSheetClientPreview()" value="${editObj ? editObj.qty : ''}" placeholder="16.990" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">وحدة الكمية</label><select id="sc-unit" onchange="recalcSheetClientPreview()" class="w-full px-2 py-1.5 rounded-lg border border-blue-300 text-xs bg-white font-bold">
+                  <option value="طن" ${(editObj && editObj.qtyUnit==='طن')||!editObj?'selected':''}>طن</option>
+                  <option value="كيلو" ${editObj && editObj.qtyUnit==='كيلو'?'selected':''}>كيلو</option>
+                  <option value="شكارة" ${editObj && editObj.qtyUnit==='شكارة'?'selected':''}>شكارة</option>
+                </select></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">السعر</label><input id="sc-price" type="number" step="0.01" required oninput="recalcSheetClientPreview()" value="${editObj ? editObj.price : ''}" placeholder="625" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">العملة</label><select id="sc-cur" onchange="recalcSheetClientPreview()" class="w-full px-2 py-1.5 rounded-lg border border-blue-300 text-xs bg-white font-bold">
+                  <option value="$" ${(editObj && editObj.currency==='$')||!editObj?'selected':''}>دولار ($)</option>
+                  <option value="EGP" ${editObj && editObj.currency==='EGP'?'selected':''}>جنيه (EGP)</option>
+                </select></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">مدفوع الآن</label><input id="sc-paid" type="number" step="0.01" oninput="recalcSheetClientPreview()" value="${editObj ? shPaidSum(editObj) : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="sc-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="ملاحظة" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
               </div>
               <datalist id="sheet-clients-list">${d.excelClientNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="${cleanOnly ? 'hidden' : 'inline-flex'} items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input id="sc-autopost" type="checkbox" ${cleanOnly ? '' : 'checked'} class="w-4 h-4 accent-emerald-600">
-                  <span>ترحيل تلقائي عند الحفظ للمخازن (خرج) والمبيعات وحساب العميل</span>
-                </label>
-                <div class="flex items-center gap-2">
-                  ${editObj ? `<button type="button" onclick="cancelSheetEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
-                  <button type="submit" class="px-4 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-extrabold">${editObj ? 'حفظ التعديل' : 'إضافة وحساب'}</button>
-                </div>
+              <div class="flex items-center justify-end gap-2">
+                ${editObj ? `<button type="button" onclick="cancelSheetEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
+                <button type="submit" class="px-5 py-2 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-extrabold shadow-sm">${editObj ? 'حفظ التعديل' : 'إضافة وحساب'}</button>
               </div>
             </form>
           </div>`;
         return;
       }
 
-      if (sub === 'suppliers') {
-        const sel = window.sheetState.selectedSupplier;
-        const rows = d.excelSuppliers.filter(r => sel === '__all__' || r.supplierName === sel);
-        const sumBags = rows.reduce((a, r) => a + (Number(r.bags) || 0), 0);
-        const sumTotal = rows.reduce((a, r) => {
-          const kg = Number(r.bagWeightKg) || 40;
-          const p = (Number(r.tonPrice) || 0) * (kg / 1000);
-          return a + ((Number(r.bags) || 0) * p);
-        }, 0);
-        const sumPaid = rows.reduce((a, r) => a + (Number(r.paid) || 0), 0);
-        const sumRem = sumTotal - sumPaid;
-        const editObj = (window.sheetState.editingType === 'suppliers' && window.sheetState.editingId) ? d.excelSuppliers.find(x => x.id === window.sheetState.editingId) : null;
+      // الشيت الأصفر — الموردين
+      const sel = window.sheetState.selectedSupplier;
+      const rows = d.excelSuppliers.filter(r => sel === '__all__' || r.supplierName === sel);
+      const runMap = shComputeRunning('suppliers', d.excelSuppliers);
+      const editObj = (window.sheetState.editingType === 'suppliers' && window.sheetState.editingId) ? d.excelSuppliers.find(x => x.id === window.sheetState.editingId) : null;
 
-        const namePills = [`<button type="button" onclick="selectSheetSupplier('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel==='__all__'?'bg-green-800 text-white border-green-800':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">الكل</button>`]
-          .concat(d.excelSupplierNames.map(n => `<button type="button" data-name="${esc(n)}" onclick="selectSheetSupplier(this.getAttribute('data-name'))" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel===n?'bg-green-800 text-white border-green-800 shadow-sm':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">${esc(n)}</button>`)).join('');
+      const namePills = [`<button type="button" onclick="selectSheetSupplier('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel==='__all__'?'bg-green-800 text-white border-green-800 shadow-sm':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">الكل</button>`]
+        .concat(d.excelSupplierNames.map(n => `<button type="button" data-name="${esc(n)}" onclick="selectSheetSupplier(this.getAttribute('data-name'))" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel===n?'bg-green-800 text-white border-green-800 shadow-sm':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">${esc(n)}</button>`)).join('');
 
-        const bodyRows = rows.length ? rows.map((r, idx) => {
-          const kg = Number(r.bagWeightKg) || 40;
-          const pricePerBag = Number(((Number(r.tonPrice)||0)*(kg/1000)).toFixed(2));
-          const tot = Number(((Number(r.bags)||0)*pricePerBag).toFixed(2));
-          const rem = Number((tot - (Number(r.paid)||0)).toFixed(2));
-          const isDel = window.sheetState.pendingDelete && window.sheetState.pendingDelete.type === 'suppliers' && window.sheetState.pendingDelete.id === r.id;
-          return `<tr class="${idx%2===0?'bg-white':'bg-amber-50/70'} border-b border-slate-300 text-slate-900 hover:bg-yellow-100/70">
-            <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300">${r.serial || (idx+1)}</td>
-            <td class="px-2 py-2.5 whitespace-nowrap border-l border-slate-300 font-semibold" dir="ltr">${esc(r.date)}</td>
-            <td class="px-2 py-2.5 border-l border-slate-300 font-bold">${esc(r.item)}${sel==='__all__'?`<div class="text-[10px] text-green-800">${esc(r.supplierName)}</div>`:''}</td>
-            <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300" dir="ltr">${formatNum(r.tonPrice)}</td>
-            <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300" dir="ltr">${formatNum(r.bags)}</td>
-            <td class="px-2 py-2.5 text-center font-bold text-slate-700 border-l border-slate-300" dir="ltr">${formatNum(pricePerBag)}</td>
-            <td class="px-2 py-2.5 text-center font-extrabold text-slate-950 border-l border-slate-300" dir="ltr">${formatNum(tot)}</td>
-            <td class="px-2 py-2.5 text-center font-bold text-emerald-800 border-l border-slate-300" dir="ltr">${formatNum(r.paid)}</td>
-            <td class="px-2 py-2.5 text-center font-extrabold ${rem>0?'text-rose-700':'text-emerald-700'} border-l border-slate-300" dir="ltr">${formatNum(rem)}</td>
-            <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-300">${esc(r.notes || '')}</td>
-            <td class="px-2 py-2.5 text-center whitespace-nowrap">
-              <div class="inline-flex items-center gap-1">
-                ${cleanOnly ? '' : `<button type="button" onclick="postExcelSupplierRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-green-700 text-white hover:bg-green-800'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>`}
-                <button type="button" onclick="transferSheetRow('suppliers','${r.id}')" title="تحويل للعملاء" class="px-2 py-1 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-extrabold">⇄ للعملاء</button>
-                <button type="button" onclick="editSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
-                ${isDel
-                  ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
-                  : `<button type="button" onclick="askDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
-              </div>
-            </td>
-          </tr>`;
-        }).join('') : `<tr><td colspan="11" class="py-8 text-center text-sm text-slate-500">لا توجد صفوف مسجلة لهذا المورد بعد — أضف أول صف من النموذج بالأسفل (أو اضغط مزامنة السحابة ↻ بالأعلى لجلب بياناتك)</td></tr>`;
-
-        box.innerHTML = tabsHtml + `
-          <div class="rounded-2xl border-2 border-amber-400 overflow-hidden shadow-sm bg-white">
-            <div class="bg-[#fef08a] px-4 py-3 border-b-2 border-green-700 flex flex-wrap items-center justify-between gap-2">
-              <div class="text-right">
-                <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">حساب ${sel==='__all__'?'جميع الموردين':esc(sel)}</h3>
-                <p class="text-[11px] font-bold text-slate-800/80">الشيت الأصفر (بيانات الموردين — الجنيه EGP) • السعر = سعر الطن × (وزن الشكارة / 1000) • افتراضي 40 كجم (× 0.04)</p>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                ${cleanOnly ? '' : `<button type="button" onclick="postAllExcelSuppliers()" class="px-3 py-1.5 rounded-lg bg-green-800 hover:bg-green-900 text-white text-xs font-extrabold shadow-sm">ترحيل الكل للمخازن والموردين</button>`}
-                <button type="button" onclick="exportSheetCSV('suppliers')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold">تصدير CSV</button>
-              </div>
+      const bodyRows = rows.length ? rows.map((r, idx) => {
+        const cur = shCurSym(r.currency || 'EGP');
+        const unit = r.qtyUnit || 'شكارة';
+        const pricePerUnit = shSupplierUnitPrice(r);
+        const tot = shRowTotal('suppliers', r);
+        const rr = runMap[r.id] || { before: 0, after: tot - shPaidSum(r), cur };
+        const isDel = window.sheetState.pendingDelete && window.sheetState.pendingDelete.type === 'suppliers' && window.sheetState.pendingDelete.id === r.id;
+        return `<tr class="${idx%2===0?'bg-white':'bg-amber-50/70'} border-b border-slate-300 text-slate-900 hover:bg-yellow-100/70">
+          <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300">${r.serial || (idx+1)}</td>
+          <td class="px-2 py-2.5 whitespace-nowrap border-l border-slate-300 font-semibold" dir="ltr">${esc(r.date)}</td>
+          <td class="px-2 py-2.5 border-l border-slate-300 font-bold">${esc(r.item)}${sel==='__all__'?`<div class="text-[10px] text-green-800">${esc(r.supplierName)}</div>`:''}</td>
+          <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300 whitespace-nowrap" dir="ltr">${shFmtMoney(r.tonPrice, cur)}</td>
+          <td class="px-2 py-2.5 text-center font-bold border-l border-slate-300 whitespace-nowrap" dir="ltr">${formatNum(r.bags)} <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 font-extrabold">${esc(unit)}</span></td>
+          <td class="px-2 py-2.5 text-center font-bold text-slate-700 border-l border-slate-300 whitespace-nowrap" dir="ltr">${shFmtMoney(pricePerUnit, cur)}</td>
+          <td class="px-2 py-2.5 text-center font-extrabold text-slate-950 border-l border-slate-300 whitespace-nowrap" dir="ltr">${shFmtMoney(tot, cur)}</td>
+          <td class="px-2 py-2.5 border-l border-slate-300 align-top">${renderPayCell('suppliers', r, cur)}</td>
+          <td class="px-2 py-2.5 text-center border-l border-slate-300 whitespace-nowrap">
+            <div>${shCreativeBalBadge('suppliers', rr.after, cur)}</div>
+            <div class="text-[10px] text-slate-600 mt-1" dir="ltr">قبل: ${shFmtMoney(rr.before, cur)}</div>
+          </td>
+          <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-300">${esc(r.notes || '')}</td>
+          <td class="px-2 py-2.5 text-center whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="transferSheetRow('suppliers','${r.id}')" title="تحويل للعملاء" class="px-2 py-1 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-extrabold">⇄ للعملاء</button>
+              <button type="button" onclick="editSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
+              ${isDel
+                ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
+                : `<button type="button" onclick="askDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
             </div>
-
-            <div class="bg-amber-50 px-3 py-2.5 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${sel !== '__all__' ? (
-                  window.sheetState.renaming && window.sheetState.renaming.type === 'suppliers' && window.sheetState.renaming.oldName === sel
-                    ? `<input id="rename-sheet-entity-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameSheetEntity();}" value="${esc(sel)}" class="px-2 py-1 rounded-lg border border-green-600 text-xs bg-white w-32"><button type="button" onclick="saveRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="cancelRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
-                    : (window.sheetState.confirmDeleteTab && window.sheetState.confirmDeleteTab.type === 'suppliers' && window.sheetState.confirmDeleteTab.name === sel
-                      ? `<button type="button" data-name="${esc(sel)}" onclick="confirmDeleteSheetEntity('suppliers',this.getAttribute('data-name'),true)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الاسم وصفوفه</button><button type="button" onclick="cancelDeleteSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
-                      : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-green-300 text-green-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button>`)
-                ) : ''}
-                <input id="new-sheet-supplier-name" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();addSheetEntityName('suppliers');}" placeholder="اكتب اسم مورد جديد..." class="px-2.5 py-1.5 rounded-lg border border-amber-400 text-xs bg-white w-40 focus:outline-none focus:ring-2 focus:ring-green-600">
-                <button type="button" onclick="addSheetEntityName('suppliers')" class="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-bold">+ إضافة اسم</button>
-              </div>
-            </div>
-
-            <div class="overflow-x-auto">
-              <table class="w-full text-xs sm:text-sm border-collapse">
-                <thead>
-                  <tr class="bg-[#15803d] text-white font-extrabold">
-                    <th class="px-2 py-2.5 border-l border-green-800">م</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">التاريخ</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">النوع</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">سعر الطن</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">عدد الشكاير</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">السعر</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">اجمالي السعر</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">المدفوع</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">الباقي</th>
-                    <th class="px-2 py-2.5 border-l border-green-800">ملاحظات</th>
-                    <th class="px-2 py-2.5">${cleanOnly ? 'إجراءات' : 'الترحيل / إجراءات'}</th>
-                  </tr>
-                </thead>
-                <tbody>${bodyRows}</tbody>
-                <tfoot>
-                  <tr class="bg-amber-100 font-extrabold text-slate-950 border-t-2 border-green-800">
-                    <td colspan="4" class="px-3 py-2.5 border-l border-slate-300">الإجمالي (${rows.length} صف)</td>
-                    <td class="px-2 py-2.5 text-center border-l border-slate-300" dir="ltr">${formatNum(sumBags)}</td>
-                    <td class="px-2 py-2.5 border-l border-slate-300"></td>
-                    <td class="px-2 py-2.5 text-center border-l border-slate-300" dir="ltr">${formatNum(sumTotal)} EGP</td>
-                    <td class="px-2 py-2.5 text-center text-emerald-800 border-l border-slate-300" dir="ltr">${formatNum(sumPaid)} EGP</td>
-                    <td class="px-2 py-2.5 text-center ${sumRem>0?'text-rose-700':'text-emerald-700'} border-l border-slate-300" dir="ltr">${formatNum(sumRem)} EGP</td>
-                    <td colspan="2" class="px-2 py-2.5 text-[11px] text-slate-600">${cleanOnly ? '' : 'الترحيل يحدّث: المخازن (وارد) + الموردين'}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-
-            <form id="ss-form" onsubmit="saveSheetSupplierForm(event)" class="p-4 bg-slate-50 border-t border-amber-300 space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="text-sm font-extrabold text-slate-900">${editObj ? 'تعديل صف مورد' : '+ إضافة توريد جديد في الشيت الأصفر'}</h4>
-                <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
-                  <span>سعر الشكارة: <strong id="ss-price-preview" class="text-green-800">${editObj ? formatNum((editObj.tonPrice*(editObj.bagWeightKg||40)/1000))+' ج' : '0 ج'}</strong></span>
-                  <span>الإجمالي: <strong id="ss-total-preview" class="text-slate-900">${editObj ? formatNum(editObj.total)+' ج' : '0 ج'}</strong></span>
-                  <span>الباقي: <strong id="ss-rem-preview" class="text-rose-700">${editObj ? formatNum(editObj.total - editObj.paid)+' ج' : '0 ج'}</strong></span>
-                </div>
-              </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المورد</label><input id="ss-name" list="sheet-suppliers-list" required value="${esc(editObj ? editObj.supplierName : (sel==='__all__'?'كامل الشريف':sel))}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">التاريخ</label><input id="ss-date" type="date" value="${esc(editObj ? editObj.date : todayISO())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">النوع</label><input id="ss-item" value="${esc(editObj ? editObj.item : 'فحم برتقال')}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">سعر الطن</label><input id="ss-tonprice" type="number" step="0.01" required oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.tonPrice : ''}" placeholder="11800" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">عدد الشكاير</label><input id="ss-bags" type="number" step="1" required oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.bags : ''}" placeholder="300" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">وزن الشكارة (كجم)</label><input id="ss-bagkg" type="number" step="1" oninput="updateBagWeight(this.value)" value="${editObj ? (editObj.bagWeightKg||40) : window.sheetState.bagWeightKg}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المدفوع (EGP)</label><input id="ss-paid" type="number" step="0.01" oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.paid : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-                <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="ss-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="20-Aug" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
-              </div>
-              <datalist id="sheet-suppliers-list">${d.excelSupplierNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="${cleanOnly ? 'hidden' : 'inline-flex'} items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input id="ss-autopost" type="checkbox" ${cleanOnly ? '' : 'checked'} class="w-4 h-4 accent-green-700">
-                  <span>ترحيل تلقائي عند الحفظ للمخازن (وارد) وحساب المورد</span>
-                </label>
-                <div class="flex items-center gap-2">
-                  ${editObj ? `<button type="button" onclick="cancelSheetEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
-                  <button type="submit" class="px-4 py-1.5 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs font-extrabold">${editObj ? 'حفظ التعديل' : 'إضافة وحساب'}</button>
-                </div>
-              </div>
-            </form>
-          </div>`;
-        return;
-      }
-
-      // كشف مديونية شامل
-      const cMap = {};
-      d.excelClients.forEach(r => {
-        const k = r.clientName || 'عميل';
-        if (!cMap[k]) cMap[k] = { qty: 0, total: 0, paid: 0, count: 0 };
-        cMap[k].qty += Number(r.qty) || 0;
-        cMap[k].total += (Number(r.qty) || 0) * (Number(r.price) || 0);
-        cMap[k].paid += Number(r.paid) || 0;
-        cMap[k].count++;
-      });
-      const sMap = {};
-      d.excelSuppliers.forEach(r => {
-        const k = r.supplierName || 'مورد';
-        const kg = Number(r.bagWeightKg) || 40;
-        const p = (Number(r.tonPrice) || 0) * (kg / 1000);
-        if (!sMap[k]) sMap[k] = { bags: 0, total: 0, paid: 0, count: 0 };
-        sMap[k].bags += Number(r.bags) || 0;
-        sMap[k].total += (Number(r.bags) || 0) * p;
-        sMap[k].paid += Number(r.paid) || 0;
-        sMap[k].count++;
-      });
-      const cRows = Object.entries(cMap).map(([n, v]) => `<tr class="border-b border-slate-200"><td class="px-3 py-2 font-bold">${esc(n)}</td><td class="px-2 py-2 text-center">${v.count}</td><td class="px-2 py-2 text-center" dir="ltr">${v.qty.toFixed(3)}</td><td class="px-2 py-2 text-center font-bold" dir="ltr">$${formatNum(v.total)}</td><td class="px-2 py-2 text-center text-emerald-700 font-bold" dir="ltr">$${formatNum(v.paid)}</td><td class="px-2 py-2 text-center font-extrabold ${(v.total-v.paid)>0?'text-rose-700':'text-emerald-700'}" dir="ltr">$${formatNum(v.total-v.paid)}</td></tr>`).join('') || `<tr><td colspan="6" class="py-4 text-center text-slate-500">لا توجد بيانات عملاء</td></tr>`;
-      const sRows = Object.entries(sMap).map(([n, v]) => `<tr class="border-b border-slate-200"><td class="px-3 py-2 font-bold">${esc(n)}</td><td class="px-2 py-2 text-center">${v.count}</td><td class="px-2 py-2 text-center">${formatNum(v.bags)}</td><td class="px-2 py-2 text-center font-bold" dir="ltr">${formatNum(v.total)} EGP</td><td class="px-2 py-2 text-center text-emerald-700 font-bold" dir="ltr">${formatNum(v.paid)} EGP</td><td class="px-2 py-2 text-center font-extrabold ${(v.total-v.paid)>0?'text-rose-700':'text-emerald-700'}" dir="ltr">${formatNum(v.total-v.paid)} EGP</td></tr>`).join('') || `<tr><td colspan="6" class="py-4 text-center text-slate-500">لا توجد بيانات موردين</td></tr>`;
+          </td>
+        </tr>${renderInlinePayRow('suppliers', r, 11, cur)}`;
+      }).join('') : `<tr><td colspan="11" class="py-8 text-center text-sm text-slate-500">لا توجد صفوف مسجلة لهذا المورد بعد — أضف أول صف من النموذج بالأسفل (أو اضغط مزامنة السحابة ↻ بالأعلى لجلب بياناتك)</td></tr>`;
 
       box.innerHTML = tabsHtml + `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="rounded-2xl border-2 border-blue-300 bg-white overflow-hidden shadow-sm">
-            <div class="bg-[#1e3a8a] text-white px-4 py-3 font-extrabold text-sm">كشف مديونية العملاء (الشيت الأزرق — $)</div>
-            <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-blue-50 text-blue-950 border-b border-blue-200"><th class="px-3 py-2 text-right">العميل</th><th class="px-2 py-2">العمليات</th><th class="px-2 py-2">الكمية (طن)</th><th class="px-2 py-2">الإجمالي</th><th class="px-2 py-2">المدفوع</th><th class="px-2 py-2">الباقي (لنا)</th></tr></thead><tbody>${cRows}</tbody></table></div>
+        <div class="rounded-2xl border-2 border-amber-400 overflow-hidden shadow-md bg-white">
+          <div class="bg-gradient-to-l from-[#fef08a] via-[#fde047] to-[#facc15] px-4 py-3 border-b-2 border-green-700 flex flex-wrap items-center justify-between gap-2">
+            <div class="text-right">
+              <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">حساب ${sel==='__all__'?'جميع الموردين':esc(sel)}</h3>
+              <p class="text-[11px] font-bold text-slate-800/80">العملة: جنيه مصري أو دولار • الوحدة: شكارة / طن / كيلو • دفعات متعددة ورصيد قبل وبعد لكل عملية</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5"><label class="cursor-pointer px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">📥 استيراد إكسيل / CSV<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="importSheetWorkbook('suppliers', this)"></label><button type="button" onclick="exportSheetCSV('suppliers')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold shadow-sm">تصدير CSV</button></div>
           </div>
-          <div class="rounded-2xl border-2 border-amber-300 bg-white overflow-hidden shadow-sm">
-            <div class="bg-[#15803d] text-white px-4 py-3 font-extrabold text-sm">كشف مديونية الموردين (الشيت الأصفر — EGP)</div>
-            <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-amber-50 text-slate-900 border-b border-amber-200"><th class="px-3 py-2 text-right">المورد</th><th class="px-2 py-2">العمليات</th><th class="px-2 py-2">الشكاير</th><th class="px-2 py-2">الإجمالي</th><th class="px-2 py-2">المدفوع</th><th class="px-2 py-2">الباقي (علينا)</th></tr></thead><tbody>${sRows}</tbody></table></div>
+          ${buildSummaryBanner('suppliers', rows)}
+          <div class="bg-amber-50 px-3 py-2.5 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${sel !== '__all__' ? (
+                window.sheetState.renaming && window.sheetState.renaming.type === 'suppliers' && window.sheetState.renaming.oldName === sel
+                  ? `<input id="rename-sheet-entity-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameSheetEntity();}" value="${esc(sel)}" class="px-2 py-1 rounded-lg border border-green-600 text-xs bg-white w-32"><button type="button" onclick="saveRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="cancelRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                  : (window.sheetState.confirmDeleteTab && window.sheetState.confirmDeleteTab.type === 'suppliers' && window.sheetState.confirmDeleteTab.name === sel
+                    ? `<button type="button" data-name="${esc(sel)}" onclick="confirmDeleteSheetEntity('suppliers',this.getAttribute('data-name'),true)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الاسم وصفوفه</button><button type="button" onclick="cancelDeleteSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                    : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-green-300 text-green-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button>`)
+              ) : ''}
+              <input id="new-sheet-supplier-name" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();addSheetEntityName('suppliers');}" placeholder="اكتب اسم مورد جديد..." class="px-2.5 py-1.5 rounded-lg border border-amber-400 text-xs bg-white w-40 focus:outline-none focus:ring-2 focus:ring-green-600">
+              <button type="button" onclick="addSheetEntityName('suppliers')" class="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-bold">+ إضافة اسم</button>
+            </div>
           </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr class="bg-gradient-to-l from-[#15803d] to-[#0f766e] text-white font-extrabold">
+                  <th class="px-2 py-2.5 border-l border-green-800">م</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">التاريخ</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">النوع</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">سعر الطن</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">الكمية / الوحدة</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">السعر</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">اجمالي السعر</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">المدفوع (دفعات)</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">الرصيد (قبل / دلوقتي)</th>
+                  <th class="px-2 py-2.5 border-l border-green-800">ملاحظات</th>
+                  <th class="px-2 py-2.5">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>${bodyRows}</tbody>
+            </table>
+          </div>
+          <form id="ss-form" onsubmit="saveSheetSupplierForm(event)" class="p-4 bg-slate-50 border-t border-amber-300 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-extrabold text-slate-900">${editObj ? 'تعديل صف مورد' : '+ إضافة توريد جديد'}</h4>
+              <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+                <span>سعر الوحدة: <strong id="ss-price-preview" class="text-green-800">${editObj ? shFmtMoney(shSupplierUnitPrice(editObj), editObj.currency||'EGP') : '0 EGP'}</strong></span>
+                <span>الإجمالي: <strong id="ss-total-preview" class="text-slate-900">${editObj ? shFmtMoney(shRowTotal('suppliers', editObj), editObj.currency||'EGP') : '0 EGP'}</strong></span>
+                <span>الباقي: <strong id="ss-rem-preview" class="text-rose-700">${editObj ? shFmtMoney(shRowTotal('suppliers', editObj) - shPaidSum(editObj), editObj.currency||'EGP') : '0 EGP'}</strong></span>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2">
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المورد</label><input id="ss-name" list="sheet-suppliers-list" required value="${esc(editObj ? editObj.supplierName : (sel==='__all__'?'':sel))}" placeholder="اسم المورد" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">التاريخ</label><input id="ss-date" type="date" value="${esc(editObj ? editObj.date : todayISO())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">النوع</label><input id="ss-item" value="${esc(editObj ? editObj.item : 'فحم برتقال')}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">سعر الطن</label><input id="ss-tonprice" type="number" step="0.01" required oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.tonPrice : ''}" placeholder="11800" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">العملة</label><select id="ss-cur" onchange="recalcSheetSupplierPreview()" class="w-full px-2 py-1.5 rounded-lg border border-amber-400 text-xs bg-white font-bold">
+                <option value="EGP" ${(editObj && editObj.currency==='EGP')||!editObj?'selected':''}>جنيه (EGP)</option>
+                <option value="$" ${editObj && editObj.currency==='$'?'selected':''}>دولار ($)</option>
+              </select></div>
+              <div><label id="ss-qty-label" class="block text-[10px] font-bold text-slate-600 mb-1">عدد الشكاير</label><input id="ss-bags" type="number" step="0.001" required oninput="recalcSheetSupplierPreview()" value="${editObj ? editObj.bags : ''}" placeholder="300" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">وحدة الكمية</label><select id="ss-unit" onchange="recalcSheetSupplierPreview()" class="w-full px-2 py-1.5 rounded-lg border border-amber-400 text-xs bg-white font-bold">
+                <option value="شكارة" ${(editObj && editObj.qtyUnit==='شكارة')||!editObj?'selected':''}>شكارة</option>
+                <option value="طن" ${editObj && editObj.qtyUnit==='طن'?'selected':''}>طن</option>
+                <option value="كيلو" ${editObj && editObj.qtyUnit==='كيلو'?'selected':''}>كيلو</option>
+              </select></div>
+              <div id="ss-bagkg-wrap"><label class="block text-[10px] font-bold text-slate-600 mb-1">وزن الشكارة</label><input id="ss-bagkg" type="number" step="1" oninput="updateBagWeight(this.value)" value="${editObj ? (editObj.bagWeightKg||40) : window.sheetState.bagWeightKg}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">مدفوع الآن</label><input id="ss-paid" type="number" step="0.01" oninput="recalcSheetSupplierPreview()" value="${editObj ? shPaidSum(editObj) : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="ss-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="ملاحظة" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+            </div>
+            <datalist id="sheet-suppliers-list">${d.excelSupplierNames.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+            <div class="flex items-center justify-end gap-2">
+              ${editObj ? `<button type="button" onclick="cancelSheetEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
+              <button type="submit" class="px-5 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs font-extrabold shadow-sm">${editObj ? 'حفظ التعديل' : 'إضافة وحساب'}</button>
+            </div>
+          </form>
         </div>`;
     }
 
+
+    // ===================== شيت شركات الشحن المطور (تقسيم جنيه مصري EGP + دولار $ لنفس الشركة + دفعات متعددة ورصيد قبل/دلوقتي) =====================
+    window.shipUi = {
+      selectedCompanyId: 'all',
+      curFilter: 'all',      // 'all' | 'EGP' | '$'
+      editingId: null,
+      payOpenId: null,
+      pendingDeleteId: null,
+      renamingId: null,
+      confirmDelCompId: null
+    };
+
+    function shipEnsure() {
+      const d = state.currentUser.data;
+      if (!Array.isArray(d.shippingProfiles)) d.shippingProfiles = [];
+      if (!Array.isArray(d.shipping)) d.shipping = [];
+      d.shipping.forEach(r => {
+        if (!r.currency || (r.currency !== '$' && r.currency !== 'EGP')) {
+          const pr = d.shippingProfiles.find(x => x.id === r.entityId);
+          r.currency = (pr && pr.currency === '$') ? '$' : 'EGP';
+        }
+        if (!Array.isArray(r.payments)) {
+          const prev = Number(r.paid) || Number(r.advancePayment) || Number(r.receivedAmount) || 0;
+          r.payments = prev > 0 ? [{ id: 'sp_' + r.id, date: r.date || todayISO(), amount: prev, note: 'دفعة مسجلة' }] : [];
+        }
+      });
+    }
+    const shipPaidSum = r => (Array.isArray(r.payments) ? r.payments : []).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+    const shipFmt = (n, cur) => {
+      const v = Number(n) || 0;
+      const s = formatNum(Math.abs(v));
+      const sign = v < 0 ? '-' : '';
+      return cur === '$' ? (sign + '$' + s) : (sign + s + ' EGP');
+    };
+    function shipComputeRunning(rows) {
+      const ordered = rows.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id).localeCompare(String(b.id)));
+      const acc = {}, out = {};
+      ordered.forEach(r => {
+        const cur = r.currency === '$' ? '$' : 'EGP';
+        const key = (r.entityId || '') + '|' + cur;
+        const delta = Number(((Number(r.amountDue) || 0) - shipPaidSum(r)).toFixed(2));
+        const before = Number((acc[key] || 0).toFixed(2));
+        const after = Number((before + delta).toFixed(2));
+        acc[key] = after;
+        out[r.id] = { before, after, delta, cur };
+      });
+      return out;
+    }
+
+    window.shipSelectCompany = function(id) { window.shipUi.selectedCompanyId = id || 'all'; window.shipUi.renamingId = null; window.shipUi.confirmDelCompId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipSetCurFilter = function(c) { window.shipUi.curFilter = c || 'all'; renderShippingSheetView(); refreshIcons(); };
+    window.shipAddCompany = function() {
+      shipEnsure();
+      const inp = document.getElementById('ship-new-comp-name');
+      const name = String((inp && inp.value) || '').trim();
+      if (!name) { showToast('اكتب اسم شركة الشحن الأول', 'error'); return; }
+      const d = state.currentUser.data;
+      let ex = d.shippingProfiles.find(p => String(p.name || '').trim() === name);
+      if (!ex) {
+        ex = { id: 'shp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, currency: 'EGP', phone: '', notes: '' };
+        d.shippingProfiles.push(ex);
+      }
+      window.shipUi.selectedCompanyId = ex.id;
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast(`تمت إضافة شركة "${name}" ✓`, 'success');
+    };
+    window.shipStartRename = function(id) { window.shipUi.renamingId = id; window.shipUi.confirmDelCompId = null; renderShippingSheetView(); refreshIcons(); setTimeout(()=>{const el=document.getElementById('ship-rename-input'); if(el){el.focus();el.select();}},20); };
+    window.shipCancelRename = function() { window.shipUi.renamingId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipSaveRename = function() {
+      shipEnsure();
+      const id = window.shipUi.renamingId;
+      const name = String((document.getElementById('ship-rename-input') || {}).value || '').trim();
+      if (!id || !name) { showToast('اكتب الاسم الجديد الأول', 'error'); return; }
+      const p = state.currentUser.data.shippingProfiles.find(x => x.id === id);
+      if (p) p.name = name;
+      window.shipUi.renamingId = null;
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast(`تم تعديل الاسم إلى "${name}" ✓`, 'success');
+    };
+    window.shipAskDelComp = function(id) { window.shipUi.confirmDelCompId = id; window.shipUi.renamingId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipCancelDelComp = function() { window.shipUi.confirmDelCompId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipConfirmDelComp = function(id) {
+      shipEnsure();
+      const d = state.currentUser.data;
+      d.shippingProfiles = d.shippingProfiles.filter(x => x.id !== id);
+      d.shipping = d.shipping.filter(x => x.entityId !== id);
+      if (window.shipUi.selectedCompanyId === id) window.shipUi.selectedCompanyId = 'all';
+      window.shipUi.confirmDelCompId = null;
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast('تم حذف شركة الشحن وعملياتها', 'info');
+    };
+
+    window.shipOpenPay = function(id) { window.shipUi.payOpenId = id; renderShippingSheetView(); refreshIcons(); setTimeout(()=>{const el=document.getElementById('ship-pay-amt'); if(el) el.focus();},20); };
+    window.shipClosePay = function() { window.shipUi.payOpenId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipSavePay = function(id) {
+      shipEnsure();
+      const r = state.currentUser.data.shipping.find(x => x.id === id);
+      if (!r) return;
+      const amt = Number((document.getElementById('ship-pay-amt') || {}).value) || 0;
+      const date = (document.getElementById('ship-pay-date') || {}).value || todayISO();
+      const note = String((document.getElementById('ship-pay-note') || {}).value || '').trim();
+      if (amt <= 0) { showToast('اكتب مبلغ الدفعة أكبر من صفر', 'error'); return; }
+      if (!Array.isArray(r.payments)) r.payments = [];
+      r.payments.push({ id: 'sp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date, amount: Number(amt.toFixed(2)), note });
+      window.shipUi.payOpenId = null;
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast('تمت إضافة الدفعة وتحديث الرصيد ✓', 'success');
+    };
+    window.shipDelPay = function(rowId, payId) {
+      shipEnsure();
+      const r = state.currentUser.data.shipping.find(x => x.id === rowId);
+      if (!r) return;
+      r.payments = (r.payments || []).filter(p => p.id !== payId);
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast('تم حذف الدفعة', 'info');
+    };
+
+    window.shipSaveForm = function(e) {
+      if (e) e.preventDefault();
+      shipEnsure();
+      const d = state.currentUser.data;
+      const compName = String((document.getElementById('shf-comp') || {}).value || '').trim();
+      const date = (document.getElementById('shf-date') || {}).value || todayISO();
+      const desc = String((document.getElementById('shf-desc') || {}).value || '').trim() || 'شحنة / تخليص';
+      const currency = (document.getElementById('shf-cur') || {}).value === '$' ? '$' : 'EGP';
+      const amountDue = Number((document.getElementById('shf-due') || {}).value) || 0;
+      const paidNow = Number((document.getElementById('shf-paid') || {}).value) || 0;
+      const notes = String((document.getElementById('shf-notes') || {}).value || '').trim();
+      if (!compName || amountDue <= 0) { showToast('اكتب اسم شركة الشحن والمبلغ أكبر من صفر', 'error'); return; }
+      let pr = d.shippingProfiles.find(p => String(p.name || '').trim() === compName);
+      if (!pr) {
+        pr = { id: 'shp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: compName, currency, phone: '', notes: '' };
+        d.shippingProfiles.push(pr);
+      }
+      if (window.shipUi.editingId) {
+        const r = d.shipping.find(x => x.id === window.shipUi.editingId);
+        if (r) {
+          Object.assign(r, { entityId: pr.id, date, desc, currency, amountDue: Number(amountDue.toFixed(2)), notes });
+          if (paidNow > 0 && (!Array.isArray(r.payments) || !r.payments.length)) {
+            r.payments = [{ id: 'sp_' + Date.now().toString(36), date, amount: Number(paidNow.toFixed(2)), note: 'دفعة أولية' }];
+          }
+        }
+      } else {
+        d.shipping.unshift({
+          id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          entityId: pr.id, date, desc, currency,
+          amountDue: Number(amountDue.toFixed(2)),
+          advancePayment: 0,
+          payments: paidNow > 0 ? [{ id: 'sp_' + Date.now().toString(36), date, amount: Number(paidNow.toFixed(2)), note: 'دفعة مع العملية' }] : [],
+          notes
+        });
+      }
+      window.shipUi.selectedCompanyId = pr.id;
+      window.shipUi.editingId = null;
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast('تم حفظ عملية الشحن بنجاح ✓', 'success');
+    };
+    window.shipEditRow = function(id) { window.shipUi.editingId = id; renderShippingSheetView(); refreshIcons(); const f=document.getElementById('shf-form'); if(f) f.scrollIntoView({behavior:'smooth',block:'center'}); };
+    window.shipCancelEdit = function() { window.shipUi.editingId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipAskDelRow = function(id) { window.shipUi.pendingDeleteId = id; renderShippingSheetView(); refreshIcons(); };
+    window.shipCancelDelRow = function() { window.shipUi.pendingDeleteId = null; renderShippingSheetView(); refreshIcons(); };
+    window.shipConfirmDelRow = function(id) {
+      shipEnsure();
+      state.currentUser.data.shipping = state.currentUser.data.shipping.filter(x => x.id !== id);
+      window.shipUi.pendingDeleteId = null;
+      saveCurrentUser();
+      renderShippingSheetView();
+      refreshIcons();
+      showToast('تم حذف العملية', 'info');
+    };
+    window.shipExportCSV = function() {
+      shipEnsure();
+      const d = state.currentUser.data;
+      const pMap = new Map(d.shippingProfiles.map(p => [p.id, p.name]));
+      const csvEsc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const lines = [['الشركة','التاريخ','البيان','العملة','المبلغ المطلوب','المدفوع','الباقي','ملاحظات'].map(csvEsc).join(',')];
+      d.shipping.forEach(r => {
+        if (window.shipUi.selectedCompanyId !== 'all' && r.entityId !== window.shipUi.selectedCompanyId) return;
+        if (window.shipUi.curFilter !== 'all' && r.currency !== window.shipUi.curFilter) return;
+        const paid = shipPaidSum(r);
+        lines.push([pMap.get(r.entityId)||'', r.date||'', r.desc||'', r.currency||'EGP', r.amountDue||0, paid, (Number(r.amountDue)||0)-paid, r.notes||''].map(csvEsc).join(','));
+      });
+      const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'shipping_accounts.csv'; a.click(); URL.revokeObjectURL(a.href);
+      showToast('تم تصدير ملف CSV لشركات الشحن ✓', 'success');
+    };
+
+    function renderShippingSheetView() {
+      shipEnsure();
+      const d = state.currentUser.data;
+      const box = document.getElementById('sheets-view');
+      if (!box) return;
+      const selId = window.shipUi.selectedCompanyId;
+      const curF = window.shipUi.curFilter;
+      const pMap = new Map(d.shippingProfiles.map(p => [p.id, p.name]));
+      const selName = selId === 'all' ? 'جميع شركات الشحن' : (pMap.get(selId) || 'شركة شحن');
+
+      const scopedAllCur = d.shipping.filter(r => selId === 'all' || r.entityId === selId);
+      const shownRows = scopedAllCur.filter(r => curF === 'all' || r.currency === curF);
+      const runMap = shipComputeRunning(d.shipping);
+
+      // ملخص مقسم بوضوح إلى جزئين: جنيه مصري (EGP) + دولار ($)
+      const sumByCur = { EGP: { due: 0, paid: 0 }, '$': { due: 0, paid: 0 } };
+      scopedAllCur.forEach(r => {
+        const c = r.currency === '$' ? '$' : 'EGP';
+        sumByCur[c].due += Number(r.amountDue) || 0;
+        sumByCur[c].paid += shipPaidSum(r);
+      });
+      const summaryCard = (c, title, borderCls, bgCls) => {
+        const due = Number(sumByCur[c].due.toFixed(2));
+        const paid = Number(sumByCur[c].paid.toFixed(2));
+        const net = Number((due - paid).toFixed(2));
+        const isZero = Math.abs(net) < 0.01;
+        const badge = isZero
+          ? `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">خالص ✓</span>`
+          : `<span class="px-3 py-1 rounded-full ${net > 0 ? 'bg-gradient-to-l from-rose-600 to-orange-500 text-white' : 'bg-emerald-600 text-white'} text-xs font-extrabold shadow-sm">${net > 0 ? 'علينا' : 'لينا'}: ${shipFmt(Math.abs(net), c)}</span>`;
+        return `<div class="rounded-2xl border-2 ${borderCls} ${bgCls} p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-slate-800">${title}</div>
+            <div class="flex flex-wrap gap-3 text-xs mt-1 text-slate-700">
+              <span>الإجمالي: <strong dir="ltr">${shipFmt(due, c)}</strong></span>
+              <span>المدفوع: <strong class="text-emerald-700" dir="ltr">${shipFmt(paid, c)}</strong></span>
+            </div>
+          </div>
+          ${badge}
+        </div>`;
+      };
+
+      const pills = [`<button type="button" onclick="shipSelectCompany('all')" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${selId==='all'?'bg-cyan-800 text-white border-cyan-800 shadow-sm':'bg-white text-cyan-900 border-cyan-300 hover:bg-cyan-50'}">الكل</button>`]
+        .concat(d.shippingProfiles.map(p => `<button type="button" onclick="shipSelectCompany('${p.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${selId===p.id?'bg-cyan-800 text-white border-cyan-800 shadow-sm':'bg-white text-cyan-900 border-cyan-300 hover:bg-cyan-50'}">${esc(p.name)}</button>`)).join('');
+
+      const curPills = [['all','الكل (جنيه + دولار)'],['EGP','جنيه مصري (EGP)'],['$','دولار ($)']].map(([k, lbl]) =>
+        `<button type="button" onclick="shipSetCurFilter('${k}')" class="px-3 py-1 rounded-full text-[11px] font-extrabold border ${curF===k ? (k==='$'?'bg-emerald-700 text-white border-emerald-700':k==='EGP'?'bg-amber-400 text-slate-900 border-amber-500':'bg-slate-800 text-white border-slate-800') : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}">${lbl}</button>`
+      ).join('');
+
+      const editObj = window.shipUi.editingId ? d.shipping.find(x => x.id === window.shipUi.editingId) : null;
+      const bodyRows = shownRows.length ? shownRows.map((r, idx) => {
+        const cur = r.currency === '$' ? '$' : 'EGP';
+        const paid = shipPaidSum(r);
+        const rr = runMap[r.id] || { before: 0, after: (Number(r.amountDue)||0) - paid, cur };
+        const isZero = Math.abs(rr.after) < 0.01;
+        const balBadge = isZero
+          ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">خالص ✓</span>`
+          : `<span class="px-2.5 py-0.5 rounded-full ${rr.after>0?'bg-gradient-to-l from-rose-600 to-orange-500 text-white':'bg-emerald-600 text-white'} text-[11px] font-extrabold" dir="ltr">${rr.after>0?'علينا':'لينا'}: ${shipFmt(Math.abs(rr.after), cur)}</span>`;
+        const pLines = (r.payments || []).map(p => `<div class="flex items-center justify-between gap-1 text-[10px] bg-white border border-slate-200 rounded px-1.5 py-0.5 mt-1">
+          <span class="font-bold text-emerald-800" dir="ltr">${shipFmt(p.amount, cur)}</span>
+          <span class="text-slate-500" dir="ltr">${esc(p.date||'')}</span>
+          ${p.note ? `<span class="text-slate-600 truncate max-w-[70px]">${esc(p.note)}</span>` : ''}
+          <button type="button" onclick="shipDelPay('${r.id}','${p.id}')" class="text-rose-500 font-bold">×</button>
+        </div>`).join('');
+        const isDel = window.shipUi.pendingDeleteId === r.id;
+        const payRow = window.shipUi.payOpenId === r.id ? `<tr class="bg-emerald-50 border-b-2 border-emerald-400"><td colspan="9" class="p-3">
+          <div class="flex flex-wrap items-end gap-2">
+            <span class="text-xs font-extrabold text-emerald-900">إضافة دفعة (${cur}):</span>
+            <div><label class="block text-[10px] font-bold text-slate-600">التاريخ</label><input id="ship-pay-date" type="date" value="${todayISO()}" class="px-2 py-1 rounded-lg border border-emerald-300 text-xs bg-white"></div>
+            <div><label class="block text-[10px] font-bold text-slate-600">المبلغ</label><input id="ship-pay-amt" type="number" step="0.01" class="px-2 py-1 rounded-lg border border-emerald-300 text-xs bg-white w-28"></div>
+            <div class="flex-1 min-w-[140px]"><label class="block text-[10px] font-bold text-slate-600">ملاحظات</label><input id="ship-pay-note" placeholder="تحويل / كاش..." class="w-full px-2 py-1 rounded-lg border border-emerald-300 text-xs bg-white"></div>
+            <button type="button" onclick="shipSavePay('${r.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-extrabold">حفظ الدفعة</button>
+            <button type="button" onclick="shipClosePay()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>
+          </div>
+        </td></tr>` : '';
+        return `<tr class="${cur==='$'?'bg-emerald-50/60':'bg-amber-50/50'} border-b border-slate-300 hover:bg-cyan-50/80">
+          <td class="px-2 py-2.5 text-center font-bold border-l border-slate-200">${idx+1}</td>
+          <td class="px-2 py-2.5 whitespace-nowrap border-l border-slate-200 font-semibold" dir="ltr">${esc(r.date||'')}</td>
+          <td class="px-2 py-2.5 border-l border-slate-200 font-bold">${esc(r.desc||'')}${selId==='all'?`<div class="text-[10px] text-cyan-800">${esc(pMap.get(r.entityId)||'')}</div>`:''}</td>
+          <td class="px-2 py-2.5 text-center border-l border-slate-200"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${cur==='$'?'bg-emerald-600 text-white':'bg-amber-400 text-slate-900'}">${cur==='$'?'دولار ($)':'جنيه (EGP)'}</span></td>
+          <td class="px-2 py-2.5 text-center font-extrabold border-l border-slate-200 whitespace-nowrap" dir="ltr">${shipFmt(r.amountDue, cur)}</td>
+          <td class="px-2 py-2.5 border-l border-slate-200 align-top min-w-[140px]">
+            <div class="font-extrabold text-emerald-800 text-center" dir="ltr">${shipFmt(paid, cur)}</div>
+            ${pLines}
+            <button type="button" onclick="shipOpenPay('${r.id}')" class="mt-1 w-full px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">+ إضافة دفعة</button>
+          </td>
+          <td class="px-2 py-2.5 text-center border-l border-slate-200 whitespace-nowrap"><div>${balBadge}</div><div class="text-[10px] text-slate-600 mt-1" dir="ltr">قبل: ${shipFmt(rr.before, cur)}</div></td>
+          <td class="px-2 py-2.5 text-xs text-slate-700 border-l border-slate-200">${esc(r.notes||'')}</td>
+          <td class="px-2 py-2.5 text-center whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="shipEditRow('${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
+              ${isDel ? `<button type="button" onclick="shipConfirmDelRow('${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="shipCancelDelRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>` : `<button type="button" onclick="shipAskDelRow('${r.id}')" class="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">حذف</button>`}
+            </div>
+          </td>
+        </tr>${payRow}`;
+      }).join('') : `<tr><td colspan="9" class="py-8 text-center text-sm text-slate-500">لا توجد حركات شحن مسجلة بعد — أضف أول عملية بالأسفل</td></tr>`;
+
+      box.innerHTML = `
+        <div class="rounded-2xl border-2 border-cyan-400 overflow-hidden shadow-md bg-white">
+          <div class="bg-gradient-to-l from-[#0e7490] via-[#0284c7] to-[#1d4ed8] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-lg sm:text-xl font-extrabold">شركات الشحن — ${esc(selName)}</h3>
+              <p class="text-[11px] text-cyan-100">نفس الشركة تقدر تقسّم فيها حسابها جزء بالدولار ($) وجزء بالجنيه المصري (EGP) مع دفعات متعددة ورصيد قبل/دلوقتي</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5"><label class="cursor-pointer px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">📥 استيراد إكسيل / CSV<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="importSheetWorkbook('shipping', this)"></label><button type="button" onclick="shipExportCSV()" class="px-3 py-1.5 rounded-lg bg-white text-slate-900 text-xs font-bold shadow-sm">تصدير CSV</button></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 bg-white border-b border-slate-200">
+            ${summaryCard('EGP', 'جزء الجنيه المصري (EGP)', 'border-amber-400', 'bg-amber-50/70')}
+            ${summaryCard('$', 'جزء الدولار ($)', 'border-emerald-400', 'bg-emerald-50/70')}
+          </div>
+          <div class="bg-cyan-50 px-3 py-2.5 border-b border-cyan-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">${pills}</div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${selId !== 'all' ? (
+                window.shipUi.renamingId === selId
+                  ? `<input id="ship-rename-input" onkeydown="if(event.key==='Enter'){event.preventDefault();shipSaveRename();}" value="${esc(selName)}" class="px-2 py-1 rounded-lg border border-cyan-500 text-xs bg-white w-32"><button type="button" onclick="shipSaveRename()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="shipCancelRename()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                  : (window.shipUi.confirmDelCompId === selId
+                    ? `<button type="button" onclick="shipConfirmDelComp('${selId}')" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الشركة</button><button type="button" onclick="shipCancelDelComp()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                    : `<button type="button" onclick="shipStartRename('${selId}')" class="px-2 py-1 rounded-lg bg-white border border-cyan-300 text-cyan-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" onclick="shipAskDelComp('${selId}')" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الشركة</button>`)
+              ) : ''}
+              <input id="ship-new-comp-name" onkeydown="if(event.key==='Enter'){event.preventDefault();shipAddCompany();}" placeholder="اسم شركة شحن جديدة..." class="px-2.5 py-1.5 rounded-lg border border-cyan-300 text-xs bg-white w-40">
+              <button type="button" onclick="shipAddCompany()" class="px-2.5 py-1.5 rounded-lg bg-cyan-800 text-white text-xs font-bold">+ إضافة شركة</button>
+            </div>
+          </div>
+          <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
+            <span class="text-xs font-extrabold text-slate-700">تصفية العملة:</span>${curPills}
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr class="bg-gradient-to-l from-[#0e7490] to-[#1d4ed8] text-white font-extrabold">
+                  <th class="px-2 py-2.5 border-l border-cyan-700">م</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">التاريخ</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">البيان / الشحنة</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">العملة</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">المبلغ المطلوب</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">المدفوع (دفعات)</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">الرصيد (قبل / دلوقتي)</th>
+                  <th class="px-2 py-2.5 border-l border-cyan-700">ملاحظات</th>
+                  <th class="px-2 py-2.5">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>${bodyRows}</tbody>
+            </table>
+          </div>
+          <form id="shf-form" onsubmit="shipSaveForm(event)" class="p-4 bg-slate-50 border-t border-cyan-200 space-y-3">
+            <h4 class="text-sm font-extrabold text-cyan-950">${editObj ? 'تعديل عملية شحن' : '+ إضافة عملية شحن / تخليص (جنيه أو دولار)'}</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">شركة الشحن</label><input id="shf-comp" list="ship-comps-list" required value="${esc(editObj ? (pMap.get(editObj.entityId)||'') : (selId==='all'?'':selName))}" placeholder="اسم الشركة" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">التاريخ</label><input id="shf-date" type="date" value="${esc(editObj ? editObj.date : todayISO())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">البيان</label><input id="shf-desc" value="${esc(editObj ? editObj.desc : '')}" placeholder="نولون / تخليص..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">العملة</label><select id="shf-cur" class="w-full px-2 py-1.5 rounded-lg border border-cyan-400 text-xs bg-white font-bold">
+                <option value="EGP" ${(editObj && editObj.currency==='EGP')||(!editObj && curF!=='$')?'selected':''}>جنيه (EGP)</option>
+                <option value="$" ${(editObj && editObj.currency==='$')||(!editObj && curF==='$')?'selected':''}>دولار ($)</option>
+              </select></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">المبلغ المطلوب</label><input id="shf-due" type="number" step="0.01" required value="${editObj ? editObj.amountDue : ''}" placeholder="0" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">مدفوع الآن</label><input id="shf-paid" type="number" step="0.01" value="${editObj ? shipPaidSum(editObj) : '0'}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+              <div><label class="block text-[10px] font-bold text-slate-600 mb-1">ملاحظات</label><input id="shf-notes" value="${esc(editObj ? editObj.notes : '')}" placeholder="ملاحظة" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></div>
+            </div>
+            <datalist id="ship-comps-list">${d.shippingProfiles.map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>
+            <div class="flex items-center justify-end gap-2">
+              ${editObj ? `<button type="button" onclick="shipCancelEdit()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-bold">إلغاء</button>` : ''}
+              <button type="submit" class="px-5 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-900 text-white text-xs font-extrabold shadow-sm">${editObj ? 'حفظ التعديل' : 'إضافة العملية'}</button>
+            </div>
+          </form>
+        </div>`;
+    }
+
+
+    // ===================== استيراد ذكي متعدد التبويبات من Excel (.xlsx / .xls / .csv) =====================
+    function impParseNum(v) {
+      if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+      const s = String(v == null ? '' : v)
+        .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+        .replace(/[$£€جEGPegp,٬\s]/g, '')
+        .replace('٫', '.');
+      const n = Number(s);
+      return Number.isFinite(n) ? n : 0;
+    }
+    function impParseDate(v) {
+      if (!v) return todayISO();
+      if (typeof v === 'number' && window.XLSX && XLSX.SSF) {
+        const dc = XLSX.SSF.parse_date_code(v);
+        if (dc && dc.y && dc.m && dc.d) return `${dc.y}-${String(dc.m).padStart(2,'0')}-${String(dc.d).padStart(2,'0')}`;
+      }
+      const s = String(v).trim();
+      const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+      if (iso) return `${iso[1]}-${iso[2].padStart(2,'0')}-${iso[3].padStart(2,'0')}`;
+      const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+      if (dmy) {
+        const y = dmy[3].length === 2 ? '20' + dmy[3] : dmy[3];
+        return `${y}-${dmy[2].padStart(2,'0')}-${dmy[1].padStart(2,'0')}`;
+      }
+      return todayISO();
+    }
+    function impFindHeaderRow(matrix) {
+      const keys = ['التاريخ', 'النوع', 'البيان', 'سعر الطن', 'عدد الشكاير', 'الكمية', 'المدفوع', 'اجمالي', 'إجمالي'];
+      for (let i = 0; i < Math.min(matrix.length, 12); i++) {
+        const row = (matrix[i] || []).map(c => String(c || '').trim());
+        const hits = row.filter(cell => keys.some(k => cell.includes(k))).length;
+        if (hits >= 2) return i;
+      }
+      return -1;
+    }
+    function impColIndex(headers, candidates) {
+      for (const cand of candidates) {
+        const idx = headers.findIndex(h => h === cand || h.includes(cand));
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    }
+
+    window.importSheetWorkbook = async function(targetType, inputEl) {
+      const file = inputEl && inputEl.files && inputEl.files[0];
+      if (!file) return;
+      inputEl.value = '';
+      if (!(await ensureLib('xlsx'))) {
+        showToast('تعذر تحميل قارئ الإكسيل — تأكد من الاتصال بالإنترنت', 'error');
+        return;
+      }
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+        let totalAdded = 0, tabsCount = 0;
+        const d = state.currentUser.data;
+        if (targetType === 'clients' || targetType === 'suppliers') ensureSheetArrays();
+        else shipEnsure();
+
+        wb.SheetNames.forEach(sheetName => {
+          const cleanName = String(sheetName || '').trim();
+          if (!cleanName || cleanName.includes('كشف مديونية')) return;
+          const ws = wb.Sheets[sheetName];
+          const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          const hIdx = impFindHeaderRow(matrix);
+          if (hIdx < 0) return;
+          const headers = (matrix[hIdx] || []).map(h => String(h || '').trim());
+          const cDate = impColIndex(headers, ['التاريخ', 'تاريخ', 'date']);
+          const cItem = impColIndex(headers, ['النوع', 'الصنف', 'البيان', 'الوصف', 'item', 'desc']);
+          const cTon  = impColIndex(headers, ['سعر الطن', 'ton']);
+          const cBags = impColIndex(headers, ['عدد الشكاير', 'الشكاير', 'bags']);
+          const cQty  = impColIndex(headers, ['الكمية', 'الوزن', 'qty', 'weight']);
+          const cPrice= impColIndex(headers, ['السعر', 'price']);
+          const cTotal= impColIndex(headers, ['اجمالي السعر', 'إجمالي السعر', 'الاجمالي', 'الإجمالي', 'المبلغ المطلوب', 'المبلغ', 'total']);
+          const cPaid = impColIndex(headers, ['المدفوع', 'مدفوع', 'paid']);
+          const cNote = impColIndex(headers, ['ملاحظات', 'ملاحظة', 'notes']);
+          const cCur  = impColIndex(headers, ['العملة', 'عملة', 'currency']);
+          const cSer  = impColIndex(headers, ['م']);
+
+          let sheetAdded = 0;
+          for (let i = hIdx + 1; i < matrix.length; i++) {
+            const row = matrix[i] || [];
+            const itemTxt = cItem >= 0 ? String(row[cItem] || '').trim() : '';
+            const tonVal  = cTon  >= 0 ? impParseNum(row[cTon]) : 0;
+            const bagsVal = cBags >= 0 ? impParseNum(row[cBags]) : 0;
+            const qtyVal  = cQty  >= 0 ? impParseNum(row[cQty]) : 0;
+            const priceVal= cPrice>= 0 ? impParseNum(row[cPrice]) : 0;
+            const totalVal= cTotal>= 0 ? impParseNum(row[cTotal]) : 0;
+            const paidVal = cPaid >= 0 ? impParseNum(row[cPaid]) : 0;
+            const noteTxt = cNote >= 0 ? String(row[cNote] || '').trim() : '';
+            const rawDate = cDate >= 0 ? row[cDate] : '';
+            const curRaw  = cCur  >= 0 ? String(row[cCur] || '').trim() : '';
+            const serVal  = cSer  >= 0 ? impParseNum(row[cSer]) : 0;
+
+            if (!itemTxt && tonVal <= 0 && bagsVal <= 0 && qtyVal <= 0 && totalVal <= 0 && paidVal <= 0) continue;
+            if (itemTxt.includes('الإجمالي') || itemTxt.includes('الاجمالي')) continue;
+
+            const dateIso = impParseDate(rawDate);
+            const cur = (curRaw === '$' || curRaw.includes('دولار')) ? '$' : (curRaw.toUpperCase() === 'EGP' || curRaw.includes('جنيه')) ? 'EGP' : (targetType === 'clients' ? '$' : 'EGP');
+
+            if (targetType === 'clients') {
+              if (!d.excelClientNames.includes(cleanName)) d.excelClientNames.push(cleanName);
+              const q = qtyVal > 0 ? qtyVal : (bagsVal > 0 ? bagsVal : 1);
+              const p = priceVal > 0 ? priceVal : (q > 0 && totalVal > 0 ? Number((totalVal / q).toFixed(2)) : 0);
+              const tot = totalVal > 0 ? totalVal : Number((q * p).toFixed(2));
+              d.excelClients.push({
+                id: 'exc_imp_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).slice(2, 4),
+                serial: serVal || (sheetAdded + 1),
+                clientName: cleanName, date: dateIso, item: itemTxt || 'فحم',
+                qty: q, qtyUnit: bagsVal > 0 && qtyVal <= 0 ? 'شكارة' : 'طن',
+                price: p, total: tot,
+                paid: paidVal,
+                payments: paidVal > 0 ? [{ id: 'p_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: 'مستورد من إكسيل' }] : [],
+                notes: noteTxt, currency: cur, posted: false
+              });
+              sheetAdded++;
+            } else if (targetType === 'suppliers') {
+              if (!d.excelSupplierNames.includes(cleanName)) d.excelSupplierNames.push(cleanName);
+              const bags = bagsVal > 0 ? bagsVal : (qtyVal > 0 ? qtyVal : 1);
+              const bagKg = 40;
+              const tp = tonVal > 0 ? tonVal : (priceVal > 0 ? Number((priceVal / (bagKg / 1000)).toFixed(2)) : 0);
+              const pBag = priceVal > 0 ? priceVal : Number((tp * (bagKg / 1000)).toFixed(2));
+              const tot = totalVal > 0 ? totalVal : Number((bags * pBag).toFixed(2));
+              d.excelSuppliers.push({
+                id: 'exs_imp_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).slice(2, 4),
+                serial: serVal || (sheetAdded + 1),
+                supplierName: cleanName, date: dateIso, item: itemTxt || 'فحم',
+                tonPrice: tp, bags, qtyUnit: 'شكارة', bagWeightKg: bagKg,
+                price: pBag, total: tot,
+                paid: paidVal,
+                payments: paidVal > 0 ? [{ id: 'p_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: 'مستورد من إكسيل' }] : [],
+                notes: noteTxt, currency: cur, posted: false
+              });
+              sheetAdded++;
+            } else {
+              let pr = d.shippingProfiles.find(p => String(p.name || '').trim() === cleanName);
+              if (!pr) {
+                pr = { id: 'shp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: cleanName, currency: cur, phone: '', notes: '' };
+                d.shippingProfiles.push(pr);
+              }
+              const due = totalVal > 0 ? totalVal : (priceVal > 0 ? priceVal : 0);
+              if (due <= 0 && paidVal <= 0) continue;
+              d.shipping.unshift({
+                id: 'sh_imp_' + Date.now().toString(36) + '_' + i + '_' + Math.random().toString(36).slice(2, 4),
+                entityId: pr.id, date: dateIso, desc: itemTxt || 'شحنة مستوردة',
+                currency: cur, amountDue: due, advancePayment: 0,
+                payments: paidVal > 0 ? [{ id: 'sp_imp_' + i + '_' + Date.now().toString(36), date: dateIso, amount: paidVal, note: 'مستورد من إكسيل' }] : [],
+                notes: noteTxt
+              });
+              sheetAdded++;
+            }
+          }
+          if (sheetAdded > 0) { totalAdded += sheetAdded; tabsCount++; }
+        });
+
+        if (totalAdded === 0) {
+          showToast('ملقيناش صفوف بيانات واضحة في الملف — تأكد من وجود عناوين مثل (التاريخ، النوع، الكمية، السعر)', 'error');
+          return;
+        }
+        saveCurrentUser();
+        if (targetType === 'shipping') renderShippingSheetView();
+        else renderExcelSheetsView();
+        refreshIcons();
+        showToast(`تم استيراد ${totalAdded} عملية من ${tabsCount} تبويب تلقائياً ✓`, 'success');
+      } catch (err) {
+        showToast('تعذر قراءة ملف الإكسيل — تأكد إنه .xlsx أو .xls أو .csv', 'error');
+      }
+    };
 
     // ===================== دفتر الفحم — حساب صافي ربح الشحنة (خاص بشركة وادى الريان فقط) =====================
     window.cbState = {
@@ -5061,7 +5742,7 @@
       if (state.activeTab === 'sheets') {
         state.activeTab = 'home';
       }
-      const isSheets = (state.activeTab === 'clients' || state.activeTab === 'suppliers');
+      const isSheets = (state.activeTab === 'clients' || state.activeTab === 'suppliers' || state.activeTab === 'shipping');
       const isCoalBook = state.activeTab === 'coalBook';
       document.body.classList.toggle('tab-home', isHome);
       document.body.classList.toggle('tab-fin', isFin);
@@ -5099,9 +5780,13 @@
         ['workers-legend', 'warehouse-legend', 'charcoal-playlist-box', 'expense-playlist-box', 'sales-filter-bar', 'balance-box', 'entity-bar'].forEach(id => {
           const el = document.getElementById(id); if (el) el.classList.add('hidden');
         });
-        window.sheetState.subTab = state.activeTab === 'suppliers' ? 'suppliers' : 'clients';
-        window.sheetState.standaloneMode = true;
-        renderExcelSheetsView();
+        if (state.activeTab === 'shipping') {
+          renderShippingSheetView();
+        } else {
+          window.sheetState.subTab = state.activeTab === 'suppliers' ? 'suppliers' : 'clients';
+          window.sheetState.standaloneMode = true;
+          renderExcelSheetsView();
+        }
         refreshIcons();
         return;
       }
