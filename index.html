@@ -71,6 +71,33 @@
     .hub-card { transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease; }
     .hub-card:hover { transform: translateY(-3px); box-shadow: 0 12px 24px -10px rgba(22, 58, 95, 0.22); }
     .hub-card:active { transform: translateY(-1px); }
+
+    /* === تصميم حيوي ومبهج موحد لكل التبويبات بنفس روح شيتات العملاء والموردين === */
+    #table-card { border: 2px solid #93c5fd !important; border-radius: 1rem !important; overflow: hidden !important; box-shadow: 0 8px 24px -10px rgba(30,58,138,.18) !important; }
+    #table-card thead tr { background: linear-gradient(90deg, #1e3a8a, #0369a1) !important; color: #ffffff !important; }
+    #table-card thead th { color: #ffffff !important; font-weight: 800 !important; border-left: 1px solid rgba(255,255,255,.18) !important; padding-top: .75rem !important; padding-bottom: .75rem !important; }
+    #table-card tbody tr:nth-child(even) { background-color: #eff6ff !important; }
+    #table-card tbody tr:nth-child(odd) { background-color: #ffffff !important; }
+    #table-card tbody tr:hover { background-color: #dbeafe !important; transition: background-color .15s ease; }
+    #table-card tbody td { border-left: 1px solid #bfdbfe !important; border-bottom: 1px solid #bfdbfe !important; }
+    #back-bar { background: linear-gradient(90deg, #fef08a, #fde68a, #fed7aa) !important; border: 2px solid #f59e0b !important; border-radius: 1rem !important; padding: .75rem 1rem !important; box-shadow: 0 4px 14px -6px rgba(217,119,6,.25) !important; }
+    #page-title-icon { background: linear-gradient(135deg, #1e3a8a, #0ea5e9) !important; color: #ffffff !important; border-radius: .85rem !important; box-shadow: 0 4px 10px -4px rgba(30,58,138,.35) !important; }
+    body.tab-warehouse #table-card thead tr { background: linear-gradient(90deg, #0284c7, #0369a1) !important; }
+    body.tab-sales #table-card thead tr { background: linear-gradient(90deg, #0f766e, #059669) !important; }
+    body.tab-sales #table-card tbody tr:nth-child(even) { background-color: #ecfdf5 !important; }
+    body.tab-expenses #table-card thead tr { background: linear-gradient(90deg, #be123c, #e11d48) !important; }
+    body.tab-expenses #table-card tbody tr:nth-child(even) { background-color: #fff1f2 !important; }
+    body.tab-workers #table-card thead tr { background: linear-gradient(90deg, #4338ca, #6d28d9) !important; }
+    body.tab-workers #table-card tbody tr:nth-child(even) { background-color: #eef2ff !important; }
+    body.tab-shipping #table-card thead tr { background: linear-gradient(90deg, #0e7490, #1d4ed8) !important; }
+    body.tab-custody #table-card thead tr { background: linear-gradient(90deg, #1e3a8a, #163a5f) !important; }
+    .hub-card { transition: transform .18s ease, box-shadow .18s ease !important; }
+    .hub-card:hover { transform: translateY(-3px) !important; box-shadow: 0 12px 26px -10px rgba(15,41,66,.22) !important; }
+    #fin-view table thead tr, #journal-view table thead tr { background: linear-gradient(90deg, #15803d, #0f766e) !important; color: #ffffff !important; }
+    #fin-view table thead th, #journal-view table thead th { color: #ffffff !important; }
+    #fin-view table tbody tr:nth-child(even), #journal-view table tbody tr:nth-child(even) { background-color: #fefce8 !important; }
+    #fin-view table tbody tr:hover, #journal-view table tbody tr:hover { background-color: #fef08a88 !important; }
+
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -1182,8 +1209,8 @@
       state.currentUser.data.clients = (state.currentUser.data.clients || []).filter(c => !c.linkedSaleId || containerIds.has(c.linkedSaleId));
     }
 
-    const DEFAULT_EXCEL_CLIENT_NAMES = ['اوميد العراقي', 'ابومصطفى', 'محمد فيصل', 'فؤاد', 'عيسى'];
-    const DEFAULT_EXCEL_SUPPLIER_NAMES = ['كامل الشريف', 'اسلام فوزي', 'مصطفى الأعرج', 'عصام خلاف', 'عمرو جودة', 'لطفي جبر'];
+    const DEFAULT_EXCEL_CLIENT_NAMES = [];
+    const DEFAULT_EXCEL_SUPPLIER_NAMES = [];
 
     const SEED_EXCEL_CLIENTS_2025 = [
       { id: 'exc_omid_1', serial: 1, clientName: 'اوميد العراقي', date: '2025-09-16', item: 'فحم برتقال', qty: 16.990, price: 625, total: 10618.75, paid: 5000, notes: '08-Sep', currency: '$', posted: false }
@@ -1221,8 +1248,8 @@
       if (!Array.isArray(b.coalShips)) b.coalShips = [];
       if (!Array.isArray(b.coalSales)) b.coalSales = [];
       if (!Array.isArray(b.coalGen)) b.coalGen = [];
-      if (!Array.isArray(b.excelClientNames) || !b.excelClientNames.length) b.excelClientNames = DEFAULT_EXCEL_CLIENT_NAMES.slice();
-      if (!Array.isArray(b.excelSupplierNames) || !b.excelSupplierNames.length) b.excelSupplierNames = DEFAULT_EXCEL_SUPPLIER_NAMES.slice();
+      if (!Array.isArray(b.excelClientNames)) b.excelClientNames = [];
+      if (!Array.isArray(b.excelSupplierNames)) b.excelSupplierNames = [];
       if (!b.fin || typeof b.fin !== 'object') b.fin = {};
       if (!b.companyInfo) b.companyInfo = { ...def.companyInfo };
       if (options.seedCsv && !hadCsvMerged) {
@@ -1244,6 +1271,15 @@
         b.excelSeededRowad2026 = true;
       } else if (!options.seedExcel && !b.excelSeededRowad2026) {
         b.excelSeededRowad2026 = true;
+      }
+      if (!b.cleanedAutoNames2027) {
+        const autoC = new Set(['ابومصطفى', 'محمد فيصل', 'فؤاد', 'عيسى']);
+        const autoS = new Set(['اسلام فوزي', 'مصطفى الأعرج', 'عصام خلاف', 'عمرو جودة', 'لطفي جبر']);
+        const usedC = new Set(b.excelClients.map(r => r.clientName).filter(Boolean));
+        const usedS = new Set(b.excelSuppliers.map(r => r.supplierName).filter(Boolean));
+        b.excelClientNames = b.excelClientNames.filter(n => !autoC.has(n) || usedC.has(n));
+        b.excelSupplierNames = b.excelSupplierNames.filter(n => !autoS.has(n) || usedS.has(n));
+        b.cleanedAutoNames2027 = true;
       }
       b.excelClients.forEach(r => { if (r.clientName && !b.excelClientNames.includes(r.clientName)) b.excelClientNames.push(r.clientName); });
       b.excelSuppliers.forEach(r => { if (r.supplierName && !b.excelSupplierNames.includes(r.supplierName)) b.excelSupplierNames.push(r.supplierName); });
@@ -1335,8 +1371,8 @@
       user.data.activeCompany = normComp;
       if (!Array.isArray(user.data.excelClients)) user.data.excelClients = [];
       if (!Array.isArray(user.data.excelSuppliers)) user.data.excelSuppliers = [];
-      if (!Array.isArray(user.data.excelClientNames) || !user.data.excelClientNames.length) user.data.excelClientNames = DEFAULT_EXCEL_CLIENT_NAMES.slice();
-      if (!Array.isArray(user.data.excelSupplierNames) || !user.data.excelSupplierNames.length) user.data.excelSupplierNames = DEFAULT_EXCEL_SUPPLIER_NAMES.slice();
+      if (!Array.isArray(user.data.excelClientNames)) user.data.excelClientNames = [];
+      if (!Array.isArray(user.data.excelSupplierNames)) user.data.excelSupplierNames = [];
       ['suppliers', 'clients'].forEach(key => {
         user.data[key] = (user.data[key] || []).map(r => {
           const w = Number(r.weight) || 0;
@@ -3336,8 +3372,8 @@
       const d = state.currentUser.data;
       if (!Array.isArray(d.excelClients)) d.excelClients = [];
       if (!Array.isArray(d.excelSuppliers)) d.excelSuppliers = [];
-      if (!Array.isArray(d.excelClientNames) || !d.excelClientNames.length) d.excelClientNames = DEFAULT_EXCEL_CLIENT_NAMES.slice();
-      if (!Array.isArray(d.excelSupplierNames) || !d.excelSupplierNames.length) d.excelSupplierNames = DEFAULT_EXCEL_SUPPLIER_NAMES.slice();
+      if (!Array.isArray(d.excelClientNames)) d.excelClientNames = [];
+      if (!Array.isArray(d.excelSupplierNames)) d.excelSupplierNames = [];
       if (!Array.isArray(d.clientProfiles)) d.clientProfiles = [];
       if (!Array.isArray(d.supplierProfiles)) d.supplierProfiles = [];
       if (!Array.isArray(d.warehouse)) d.warehouse = [];
@@ -3565,6 +3601,144 @@
       renderExcelSheetsView();
       refreshIcons();
       showToast(`تمت إضافة "${val}" في الشيت`, 'success');
+    };
+
+    window.startRenameSheetEntity = function(type, name) {
+      window.sheetState.renaming = { type, oldName: name };
+      window.sheetState.confirmDeleteTab = null;
+      renderExcelSheetsView();
+      refreshIcons();
+      setTimeout(() => {
+        const inp = document.getElementById('rename-sheet-entity-input');
+        if (inp) { inp.focus(); inp.select(); }
+      }, 20);
+    };
+    window.cancelRenameSheetEntity = function() {
+      window.sheetState.renaming = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.saveRenameSheetEntity = function() {
+      ensureSheetArrays();
+      const rn = window.sheetState.renaming;
+      if (!rn) return;
+      const inp = document.getElementById('rename-sheet-entity-input');
+      const newName = String((inp && inp.value) || '').trim();
+      if (!newName) { showToast('اكتب الاسم الجديد الأول', 'error'); return; }
+      const d = state.currentUser.data;
+      const listKey = rn.type === 'clients' ? 'excelClientNames' : 'excelSupplierNames';
+      const arrKey = rn.type === 'clients' ? 'excelClients' : 'excelSuppliers';
+      const field = rn.type === 'clients' ? 'clientName' : 'supplierName';
+      const profKey = rn.type === 'clients' ? 'clientProfiles' : 'supplierProfiles';
+      d[listKey] = d[listKey].map(n => n === rn.oldName ? newName : n);
+      d[listKey] = [...new Set(d[listKey])];
+      d[arrKey].forEach(r => { if (r[field] === rn.oldName) r[field] = newName; });
+      (d[profKey] || []).forEach(p => { if (p && p.name === rn.oldName) p.name = newName; });
+      if (rn.type === 'clients' && window.sheetState.selectedClient === rn.oldName) window.sheetState.selectedClient = newName;
+      if (rn.type === 'suppliers' && window.sheetState.selectedSupplier === rn.oldName) window.sheetState.selectedSupplier = newName;
+      window.sheetState.renaming = null;
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(`تم تغيير الاسم إلى "${newName}" ✓`, 'success');
+    };
+    window.askDeleteSheetEntity = function(type, name) {
+      window.sheetState.confirmDeleteTab = { type, name };
+      window.sheetState.renaming = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.cancelDeleteSheetEntity = function() {
+      window.sheetState.confirmDeleteTab = null;
+      renderExcelSheetsView();
+      refreshIcons();
+    };
+    window.confirmDeleteSheetEntity = function(type, name, deleteRows) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      const listKey = type === 'clients' ? 'excelClientNames' : 'excelSupplierNames';
+      const arrKey = type === 'clients' ? 'excelClients' : 'excelSuppliers';
+      const field = type === 'clients' ? 'clientName' : 'supplierName';
+      d[listKey] = d[listKey].filter(n => n !== name);
+      if (deleteRows) {
+        d[arrKey] = d[arrKey].filter(r => r[field] !== name);
+      }
+      if (type === 'clients' && window.sheetState.selectedClient === name) window.sheetState.selectedClient = '__all__';
+      if (type === 'suppliers' && window.sheetState.selectedSupplier === name) window.sheetState.selectedSupplier = '__all__';
+      window.sheetState.confirmDeleteTab = null;
+      saveCurrentUser();
+      renderExcelSheetsView();
+      refreshIcons();
+      showToast(`تم حذف "${name}" ${deleteRows ? 'وصفوفه' : 'من التبويبات'} ✓`, 'info');
+    };
+
+    // تحويل صف من العملاء <-> الموردين بضغطة واحدة (لو اتسجل بالغلط في التبويب التاني!)
+    window.transferSheetRow = function(fromType, id) {
+      ensureSheetArrays();
+      const d = state.currentUser.data;
+      if (fromType === 'clients') {
+        const idx = d.excelClients.findIndex(x => x.id === id);
+        if (idx < 0) return;
+        const r = d.excelClients.splice(idx, 1)[0];
+        const bagKg = 40;
+        const qtyTons = Number(r.qty) || 0;
+        const total = Number(((qtyTons * (Number(r.price) || 0)) || Number(r.total) || 0).toFixed(2));
+        const bags = qtyTons > 0 ? Math.max(1, Math.round((qtyTons * 1000) / bagKg)) : 1;
+        const tonPrice = Number(r.price) || (qtyTons > 0 ? Number((total / qtyTons).toFixed(2)) : total);
+        const pricePerBag = bags > 0 ? Number((total / bags).toFixed(2)) : Number((tonPrice * (bagKg / 1000)).toFixed(2));
+        const sName = r.clientName || 'مورد';
+        if (!d.excelSupplierNames.includes(sName)) d.excelSupplierNames.push(sName);
+        const maxSer = d.excelSuppliers.filter(x => x.supplierName === sName).reduce((m, x) => Math.max(m, Number(x.serial) || 0), 0);
+        d.excelSuppliers.push({
+          id: 'exs_tr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          serial: maxSer + 1,
+          supplierName: sName,
+          date: r.date || todayISO(),
+          item: r.item || 'فحم',
+          tonPrice,
+          bags,
+          bagWeightKg: bagKg,
+          price: pricePerBag,
+          total,
+          paid: Number(r.paid) || 0,
+          notes: (r.notes ? r.notes + ' — ' : '') + 'محوّل من العملاء',
+          currency: 'EGP',
+          posted: false
+        });
+        saveCurrentUser();
+        renderExcelSheetsView();
+        refreshIcons();
+        showToast(`تم نقل الصف (${sName}) من العملاء إلى الموردين ✓`, 'success');
+      } else {
+        const idx = d.excelSuppliers.findIndex(x => x.id === id);
+        if (idx < 0) return;
+        const r = d.excelSuppliers.splice(idx, 1)[0];
+        const bagKg = Number(r.bagWeightKg) || 40;
+        const qtyTons = Number((((Number(r.bags) || 0) * bagKg) / 1000).toFixed(3)) || 1;
+        const pricePerTon = Number(r.tonPrice) || (qtyTons > 0 ? Number(((Number(r.total) || 0) / qtyTons).toFixed(2)) : 0);
+        const total = Number(((Number(r.total) || (qtyTons * pricePerTon))).toFixed(2));
+        const cName = r.supplierName || 'عميل';
+        if (!d.excelClientNames.includes(cName)) d.excelClientNames.push(cName);
+        const maxSer = d.excelClients.filter(x => x.clientName === cName).reduce((m, x) => Math.max(m, Number(x.serial) || 0), 0);
+        d.excelClients.push({
+          id: 'exc_tr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          serial: maxSer + 1,
+          clientName: cName,
+          date: r.date || todayISO(),
+          item: r.item || 'فحم',
+          qty: qtyTons,
+          price: pricePerTon,
+          total,
+          paid: Number(r.paid) || 0,
+          notes: (r.notes ? r.notes + ' — ' : '') + 'محوّل من الموردين',
+          currency: '$',
+          posted: false
+        });
+        saveCurrentUser();
+        renderExcelSheetsView();
+        refreshIcons();
+        showToast(`تم نقل الصف (${cName}) من الموردين إلى العملاء ✓`, 'success');
+      }
     };
 
     window.updateBagWeight = function(val) {
@@ -3832,11 +4006,11 @@
         hydrateWadiExcelFromCloud();
       }
       const d = state.currentUser.data;
-      // لو الاسم المختار مش موجود في الشركة الحالية، اعرض الكل تلقائياً علشان البيانات تظهر فوراً
-      if (window.sheetState.selectedClient !== '__all__' && !d.excelClients.some(r => r.clientName === window.sheetState.selectedClient)) {
+      // لو الاسم المختار مش موجود لا في قائمة الأسماء ولا في الصفوف، ارجع للكل (أما أي اسم مضاف جديد يفتح صفحته فوراً حتى لو لسه مفيهوش صفوف!)
+      if (window.sheetState.selectedClient !== '__all__' && !d.excelClientNames.includes(window.sheetState.selectedClient) && !d.excelClients.some(r => r.clientName === window.sheetState.selectedClient)) {
         window.sheetState.selectedClient = '__all__';
       }
-      if (window.sheetState.selectedSupplier !== '__all__' && !d.excelSuppliers.some(r => r.supplierName === window.sheetState.selectedSupplier)) {
+      if (window.sheetState.selectedSupplier !== '__all__' && !d.excelSupplierNames.includes(window.sheetState.selectedSupplier) && !d.excelSuppliers.some(r => r.supplierName === window.sheetState.selectedSupplier)) {
         window.sheetState.selectedSupplier = '__all__';
       }
       const box = document.getElementById('sheets-view');
@@ -3873,7 +4047,7 @@
         const editObj = (window.sheetState.editingType === 'clients' && window.sheetState.editingId) ? d.excelClients.find(x => x.id === window.sheetState.editingId) : null;
 
         const namePills = [`<button type="button" onclick="selectSheetClient('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel==='__all__'?'bg-blue-900 text-white border-blue-900':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">الكل</button>`]
-          .concat(d.excelClientNames.map(n => `<button type="button" onclick="selectSheetClient('${esc(n)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel===n?'bg-blue-900 text-white border-blue-900':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">${esc(n)}</button>`)).join('');
+          .concat(d.excelClientNames.map(n => `<button type="button" data-name="${esc(n)}" onclick="selectSheetClient(this.getAttribute('data-name'))" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel===n?'bg-blue-900 text-white border-blue-900 shadow-sm':'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'}">${esc(n)}</button>`)).join('');
 
         const bodyRows = rows.length ? rows.map((r, idx) => {
           const tot = Number(((Number(r.qty)||0)*(Number(r.price)||0)).toFixed(2));
@@ -3892,6 +4066,7 @@
             <td class="px-2 py-2.5 text-center whitespace-nowrap">
               <div class="inline-flex items-center gap-1">
                 ${cleanOnly ? '' : `<button type="button" onclick="postExcelClientRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-blue-800 text-white hover:bg-blue-900'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>`}
+                <button type="button" onclick="transferSheetRow('clients','${r.id}')" title="تحويل للموردين" class="px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-500 text-slate-900 text-[10px] font-extrabold">⇄ للموردين</button>
                 <button type="button" onclick="editSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-blue-300 text-blue-900 text-[10px] font-bold">تعديل</button>
                 ${isDel
                   ? `<button type="button" onclick="confirmDeleteSheetRow('clients','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
@@ -3916,9 +4091,16 @@
 
             <div class="bg-blue-50 px-3 py-2.5 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
-              <div class="flex items-center gap-1.5">
-                <input id="new-sheet-client-name" type="text" placeholder="اسم عميل جديد..." class="px-2.5 py-1.5 rounded-lg border border-blue-300 text-xs bg-white w-36 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <button type="button" onclick="addSheetEntityName('clients')" class="px-2.5 py-1.5 rounded-lg bg-blue-800 text-white text-xs font-bold">+ تبويب</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${sel !== '__all__' ? (
+                  window.sheetState.renaming && window.sheetState.renaming.type === 'clients' && window.sheetState.renaming.oldName === sel
+                    ? `<input id="rename-sheet-entity-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameSheetEntity();}" value="${esc(sel)}" class="px-2 py-1 rounded-lg border border-blue-500 text-xs bg-white w-32"><button type="button" onclick="saveRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="cancelRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                    : (window.sheetState.confirmDeleteTab && window.sheetState.confirmDeleteTab.type === 'clients' && window.sheetState.confirmDeleteTab.name === sel
+                      ? `<button type="button" data-name="${esc(sel)}" onclick="confirmDeleteSheetEntity('clients',this.getAttribute('data-name'),true)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الاسم وصفوفه</button><button type="button" onclick="cancelDeleteSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                      : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('clients',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-blue-300 text-blue-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('clients',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button>`)
+                ) : ''}
+                <input id="new-sheet-client-name" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();addSheetEntityName('clients');}" placeholder="اكتب اسم عميل جديد..." class="px-2.5 py-1.5 rounded-lg border border-blue-300 text-xs bg-white w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button type="button" onclick="addSheetEntityName('clients')" class="px-2.5 py-1.5 rounded-lg bg-blue-800 text-white text-xs font-bold">+ إضافة اسم</button>
               </div>
             </div>
 
@@ -4000,7 +4182,7 @@
         const editObj = (window.sheetState.editingType === 'suppliers' && window.sheetState.editingId) ? d.excelSuppliers.find(x => x.id === window.sheetState.editingId) : null;
 
         const namePills = [`<button type="button" onclick="selectSheetSupplier('__all__')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel==='__all__'?'bg-green-800 text-white border-green-800':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">الكل</button>`]
-          .concat(d.excelSupplierNames.map(n => `<button type="button" onclick="selectSheetSupplier('${esc(n)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border ${sel===n?'bg-green-800 text-white border-green-800':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">${esc(n)}</button>`)).join('');
+          .concat(d.excelSupplierNames.map(n => `<button type="button" data-name="${esc(n)}" onclick="selectSheetSupplier(this.getAttribute('data-name'))" class="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${sel===n?'bg-green-800 text-white border-green-800 shadow-sm':'bg-white text-green-900 border-green-300 hover:bg-green-50'}">${esc(n)}</button>`)).join('');
 
         const bodyRows = rows.length ? rows.map((r, idx) => {
           const kg = Number(r.bagWeightKg) || 40;
@@ -4022,6 +4204,7 @@
             <td class="px-2 py-2.5 text-center whitespace-nowrap">
               <div class="inline-flex items-center gap-1">
                 ${cleanOnly ? '' : `<button type="button" onclick="postExcelSupplierRow('${r.id}')" class="px-2 py-1 rounded-md text-[10px] font-bold ${r.posted?'bg-emerald-600 text-white':'bg-green-700 text-white hover:bg-green-800'}">${r.posted?'مُرحّل ✓':'ترحيل'}</button>`}
+                <button type="button" onclick="transferSheetRow('suppliers','${r.id}')" title="تحويل للعملاء" class="px-2 py-1 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-extrabold">⇄ للعملاء</button>
                 <button type="button" onclick="editSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-900 text-[10px] font-bold">تعديل</button>
                 ${isDel
                   ? `<button type="button" onclick="confirmDeleteSheetRow('suppliers','${r.id}')" class="px-2 py-1 rounded-md bg-rose-600 text-white text-[10px] font-bold">تأكيد</button><button type="button" onclick="cancelDeleteSheetRow()" class="px-1.5 py-1 rounded-md bg-slate-200 text-slate-700 text-[10px] font-bold">إلغاء</button>`
@@ -4046,9 +4229,16 @@
 
             <div class="bg-amber-50 px-3 py-2.5 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">${namePills}</div>
-              <div class="flex items-center gap-1.5">
-                <input id="new-sheet-supplier-name" type="text" placeholder="اسم مورد جديد..." class="px-2.5 py-1.5 rounded-lg border border-amber-400 text-xs bg-white w-36 focus:outline-none focus:ring-2 focus:ring-green-600">
-                <button type="button" onclick="addSheetEntityName('suppliers')" class="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-bold">+ تبويب</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${sel !== '__all__' ? (
+                  window.sheetState.renaming && window.sheetState.renaming.type === 'suppliers' && window.sheetState.renaming.oldName === sel
+                    ? `<input id="rename-sheet-entity-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameSheetEntity();}" value="${esc(sel)}" class="px-2 py-1 rounded-lg border border-green-600 text-xs bg-white w-32"><button type="button" onclick="saveRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">حفظ</button><button type="button" onclick="cancelRenameSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                    : (window.sheetState.confirmDeleteTab && window.sheetState.confirmDeleteTab.type === 'suppliers' && window.sheetState.confirmDeleteTab.name === sel
+                      ? `<button type="button" data-name="${esc(sel)}" onclick="confirmDeleteSheetEntity('suppliers',this.getAttribute('data-name'),true)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">تأكيد حذف الاسم وصفوفه</button><button type="button" onclick="cancelDeleteSheetEntity()" class="px-2 py-1 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-bold">إلغاء</button>`
+                      : `<button type="button" data-name="${esc(sel)}" onclick="startRenameSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-white border border-green-300 text-green-900 text-[11px] font-bold">✎ تعديل الاسم</button><button type="button" data-name="${esc(sel)}" onclick="askDeleteSheetEntity('suppliers',this.getAttribute('data-name'))" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">🗑 حذف الاسم</button>`)
+                ) : ''}
+                <input id="new-sheet-supplier-name" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();addSheetEntityName('suppliers');}" placeholder="اكتب اسم مورد جديد..." class="px-2.5 py-1.5 rounded-lg border border-amber-400 text-xs bg-white w-40 focus:outline-none focus:ring-2 focus:ring-green-600">
+                <button type="button" onclick="addSheetEntityName('suppliers')" class="px-2.5 py-1.5 rounded-lg bg-green-700 text-white text-xs font-bold">+ إضافة اسم</button>
               </div>
             </div>
 
@@ -4878,6 +5068,9 @@
       document.body.classList.toggle('tab-journal', isJournal);
       document.body.classList.toggle('tab-sheets', isSheets);
       document.body.classList.toggle('tab-coalbook', isCoalBook);
+      ['warehouse','sales','expenses','workers','shipping','custody'].forEach(tn => {
+        document.body.classList.toggle('tab-' + tn, state.activeTab === tn);
+      });
       document.getElementById('home-view').classList.toggle('hidden', !isHome);
       document.getElementById('back-bar').classList.toggle('hidden', isHome);
       document.getElementById('header-home-btn').classList.toggle('hidden', isHome);
